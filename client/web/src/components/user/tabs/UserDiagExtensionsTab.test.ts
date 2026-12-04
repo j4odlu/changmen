@@ -62,10 +62,13 @@ vi.mock("element-plus/es", async () => {
       },
     }),
     ElSwitch: defineComponent({
-      props: ["modelValue", "disabled"], emits: ["change"],
+      props: ["modelValue", "disabled"], emits: ["change", "update:modelValue"],
       setup(props, { attrs, emit }) {
         if (attrs["aria-label"]) mocks.switches.set(String(attrs["aria-label"]), {
-          disabled: !!props.disabled, value: !!props.modelValue, change: value => emit("change", value),
+          disabled: !!props.disabled, value: !!props.modelValue, change: value => {
+            emit("update:modelValue", value);
+            emit("change", value);
+          },
         });
         return () => h("span");
       },
@@ -118,6 +121,16 @@ afterEach(() => {
 });
 
 describe("PM arbitrage retirement and preflight settings", () => {
+  it("allows PM/RAY exclusion to be enabled and saved from Extensions", async () => {
+    const user = useUserStore();
+    const html = await renderToString(createSSRApp(Tab));
+    expect(html).toContain("PM 和 RAY 不对冲");
+    expect(mocks.switches.get("PM 和 RAY 不对冲")).toMatchObject({ disabled: false, value: false });
+    mocks.switches.get("PM 和 RAY 不对冲")!.change(true);
+    expect(user.extensionPrefs.pmRayNoHedge).toBe(true);
+    await mocks.buttons.get("保存")!();
+    expect(mocks.save).toHaveBeenCalled();
+  });
   it("keeps local observation switches off and disabled for saved classic despite an unsaved dynamic form", async () => {
     useUserStore().extensionPrefs.pmFokPreflightMode = "optimized";
     const html = await renderToString(createSSRApp(Tab));

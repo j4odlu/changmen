@@ -76,7 +76,8 @@ export async function prepareArbAttempt(
   const providerKeys = filterArbProviderKeys(funded, userStore.extensionPrefs.arbAllowedPlatforms);
 
   const options = bet.getOrderOptions(match, config, accounts, providerKeys,
-    params.executionMode === "obSingle" ? userStore.extensionPrefs.obSingleBetMoney : 0);
+    params.executionMode === "obSingle" ? userStore.extensionPrefs.obSingleBetMoney : 0,
+    userStore.extensionPrefs.pmRayNoHedge);
   if (!options || options.length !== 2) {
     return null;
   }

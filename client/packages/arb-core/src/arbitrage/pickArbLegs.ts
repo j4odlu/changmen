@@ -28,9 +28,24 @@ export function pickArbLegs(
   accounts: ArbProfitAccount[] = [],
   _gameName?: string,
   readOdds: (item: ViewBetItem, side: BetSide) => number = (item, side) => item.getOdds(side),
+  pmRayNoHedge = false,
 ): ArbLegs | undefined {
   if (!config)
     return undefined;
+
+  if (pmRayNoHedge && providerKeys.includes("Polymarket") && providerKeys.includes("RAY")) {
+    const original = pickArbLegs(bet, config, providerKeys, accounts, _gameName, readOdds);
+    const isExcluded = original
+      && ((original.homeItem.type === "Polymarket" && original.awayItem.type === "RAY")
+        || (original.homeItem.type === "RAY" && original.awayItem.type === "Polymarket"));
+    if (original && !isExcluded)
+      return original;
+    // [changmen 扩展] 合法组合至少不含 PM/RAY 之一；分别重选两腿，避免固定主腿漏掉其它场馆。
+    const candidates = ["Polymarket", "RAY"].map(excluded =>
+      pickArbLegs(bet, config, providerKeys.filter(p => p !== excluded), accounts, _gameName, readOdds));
+    return candidates.reduce<ArbLegs | undefined>((best, legs) =>
+      legs && (!best || legs.implied > best.implied) ? legs : best, undefined);
+  }
 
   const allowSame = new Set(config.allowSameBet ?? []);
   const oddsOf = readOdds;

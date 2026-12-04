@@ -44,6 +44,7 @@ else {
   );
 }
 extensionPrefs.value.arbExecutionMode ??= "normal";
+extensionPrefs.value.pmRayNoHedge ??= false;
 extensionPrefs.value.obSingleBetMoney ??= 0;
 extensionPrefs.value.lowOddsSingleHigherCProbabilityOnly ??= false;
 extensionPrefs.value.singleLeg9999MaxPerMap ??= 1;
@@ -168,6 +169,21 @@ async function save() {
         <p>这是套利信号触发的 OB 单边下注，存在单边敞口。含 OB 时不与 9999 单边组合，两腿均须有可用账号。</p>
       </div>
       <p v-else class="execution-mode__normal-note">按原有下注设置执行。</p>
+    </section>
+    <section class="extensions-tab__panel" aria-labelledby="arb-pair-filter-heading">
+      <h3 id="arb-pair-filter-heading" class="extensions-tab__heading">对冲组合</h3>
+      <el-form label-position="left" label-width="190px">
+        <el-form-item label="PM 和 RAY 不对冲">
+          <el-switch
+            v-model="extensionPrefs.pmRayNoHedge"
+            aria-label="PM 和 RAY 不对冲"
+            inline-prompt
+            active-text="开"
+            inactive-text="关"
+          />
+        </el-form-item>
+      </el-form>
+      <p class="extensions-tab__section-desc">开启后，自动套利、连线和机会通知排除 PM 与 RAY 互相对冲；两者仍可与其它场馆配对。默认关闭，已有订单和补单继续处理。</p>
     </section>
     <section class="extensions-tab__panel single-leg-9999" aria-labelledby="single-leg-9999-heading">
       <h3 id="single-leg-9999-heading" class="extensions-tab__heading">9999 单边设置</h3>

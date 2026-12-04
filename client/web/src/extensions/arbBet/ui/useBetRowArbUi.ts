@@ -43,6 +43,7 @@ export function useBetRowArbUi(
       providerKeys,
       accountStore.accounts,
       m.game,
+      user.extensionPrefs.pmRayNoHedge,
     );
   });
 

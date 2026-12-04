@@ -251,6 +251,8 @@ export interface ExtensionPrefs extends Record<string, unknown> {
    * 空数组在 normalize 时升为 null，禁止静默全关。
    */
   arbAllowedPlatforms: PlatformId[] | null;
+  /** [changmen 扩展] 排除 PM 与 RAY 互相组成的套利组合；默认关闭。 */
+  pmRayNoHedge: boolean;
   /** 比例 9999 单边模式：本侧是否参与自动套利预检（仍不自动下单） */
   singleLeg9999Precheck: boolean;
   /**
@@ -425,6 +427,7 @@ export function createDefaultExtensionPrefs(): ExtensionPrefs {
     valueBet: createDefaultValueBetMarkerPrefs(),
     valueBetSoftPlatforms: createDefaultValueBetSoftPlatforms(),
     arbAllowedPlatforms: null,
+    pmRayNoHedge: false,
     singleLeg9999Precheck: true,
     singleLeg9999UseValueBetMoney: false,
     singleLeg9999HigherCProbabilityOnly: false,
@@ -594,6 +597,7 @@ export function normalizeExtensionPrefs(raw: unknown): ExtensionPrefs {
     valueBet: normalizeValueBetMarkerPrefs(row.valueBet),
     valueBetSoftPlatforms: normalizeValueBetSoftPlatforms(row.valueBetSoftPlatforms),
     arbAllowedPlatforms: normalizeArbAllowedPlatforms(row.arbAllowedPlatforms),
+    pmRayNoHedge: row.pmRayNoHedge === true,
     singleLeg9999Precheck: row.singleLeg9999Precheck !== false,
     singleLeg9999UseValueBetMoney: row.singleLeg9999UseValueBetMoney === true,
     singleLeg9999HigherCProbabilityOnly: row.singleLeg9999HigherCProbabilityOnly === true,

@@ -28,6 +28,7 @@ declare module "@changmen/client-core/models/match" {
       accounts?: PlatformAccount[],
       providerKeys?: PlatformId[],
       obSingleBetMoney?: number,
+      pmRayNoHedge?: boolean,
     ): BetOption[] | undefined;
   }
 }
@@ -38,6 +39,7 @@ ViewBet.prototype.getOrderOptions = function (
   accounts: PlatformAccount[] = [],
   providerKeys: PlatformId[],
   obSingleBetMoney = 0,
+  pmRayNoHedge = false,
 ): BetOption[] | undefined {
-  return buildOrderOptions(this, match, config, accounts, providerKeys, storeQuoteSource, obSingleBetMoney);
+  return buildOrderOptions(this, match, config, accounts, providerKeys, storeQuoteSource, obSingleBetMoney, pmRayNoHedge);
 };

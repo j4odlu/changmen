@@ -14,6 +14,7 @@ export interface DetectOpportunitiesParams {
   accounts?: ArbProfitAccount[];
   /** funded 检测：有余额 ≥ betMoney 的在线账号平台 */
   actionablePlatforms?: Iterable<PlatformId>;
+  pmRayNoHedge?: boolean;
 }
 
 function resolveProviderKeys(
@@ -42,7 +43,7 @@ export function detectOpportunities(
       if (scope === "funded" && !providerKeys.length)
         continue;
 
-      const legs = detectArbLegs(bet, config, providerKeys, accounts, match.game);
+      const legs = detectArbLegs(bet, config, providerKeys, accounts, match.game, params.pmRayNoHedge);
       if (!legs)
         continue;
 

@@ -19,11 +19,12 @@ export function buildOrderOptions(
   providerKeys: PlatformId[],
   quotes: DetectionQuoteSource,
   obSingleBetMoney = 0,
+  pmRayNoHedge = false,
 ): BetOption[] | undefined {
   const totalMode = config.betMoneyMode === "total";
   if (totalMode && (!Number.isFinite(config.betMoney) || config.betMoney <= 0))
     return undefined;
-  const legs = detectArbLegs(bet, config, providerKeys, accounts, match.game);
+  const legs = detectArbLegs(bet, config, providerKeys, accounts, match.game, pmRayNoHedge);
   if (!legs)
     return undefined;
 

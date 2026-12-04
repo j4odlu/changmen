@@ -30,9 +30,10 @@ export function detectArbLegs(
   providerKeys: PlatformId[],
   accounts: ArbProfitAccount[] = [],
   gameName?: string,
+  pmRayNoHedge = false,
 ): ArbLegDetection | undefined {
   if (!config) return undefined;
-  const inputs: unknown[] = [gameName, config.minOdds, config.profit, config.maxProfit,
+  const inputs: unknown[] = [gameName, pmRayNoHedge, config.minOdds, config.profit, config.maxProfit,
     config.noSameBet, ...(config.allowSameBet ?? []), "providers", ...[...new Set(providerKeys)].sort(), "accounts"];
   for (const account of accounts) inputs.push(account.provider, account.profit);
   inputs.push("quotes");
@@ -48,7 +49,7 @@ export function detectArbLegs(
   if (previous) return previous.result;
 
   const legs = pickArbLegs(bet, config, providerKeys, accounts, gameName,
-    (item, side) => quotes.get(item)![side]);
+    (item, side) => quotes.get(item)![side], pmRayNoHedge);
   const unchanged = legs && variants.find(entry => entry.result
     && entry.result.homeItem === legs.homeItem && entry.result.awayItem === legs.awayItem
     && entry.result.homeItemId === legs.homeItem.homeId && entry.result.awayItemId === legs.awayItem.awayId

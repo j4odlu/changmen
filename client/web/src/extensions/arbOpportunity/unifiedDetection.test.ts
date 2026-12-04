@@ -41,6 +41,44 @@ async function mountUi(match: ViewMatch, bet: ViewBet) {
 }
 
 describe("unified arb detection", () => {
+  it.each([false, true])("finds an allowed hedge by changing the home venue after PM/RAY exclusion (reverse=%s)", reverse => {
+    const { match, bet, prices } = fixture();
+    bet.items[1]!.type = reverse ? "RAY" : "Polymarket";
+    bet.items[2]!.type = reverse ? "Polymarket" : "RAY";
+    prices.pb = [0, 0];
+    prices.best = [2.6, 0];
+    prices.ray = [0, 2.5];
+    prices.ob = [2.3, 0];
+    const config = useUserStore().config;
+    const keys = ["Polymarket", "RAY", "OB"] as const;
+    const legs = detectArbLegs(bet, config, [...keys], [], match.game, true);
+    expect(legs?.homeItemId).toBe("ob-h");
+    expect(legs?.awayItemId).toBe("ray-a");
+    expect(detectOpportunities({ matches: [match], config, pmRayNoHedge: true }, "fullMarket")[0])
+      .toMatchObject({ homeItemId: "ob-h", awayItemId: "ray-a" });
+  });
+  it.each([false, true])("excludes PM/RAY in either direction and immediately restores it when disabled (reverse=%s)", async reverse => {
+    const { match, bet, prices } = fixture();
+    bet.items[1]!.type = reverse ? "RAY" : "Polymarket";
+    bet.items[2]!.type = reverse ? "Polymarket" : "RAY";
+    prices.ob[1] = 2.1;
+    const user = useUserStore();
+    const keys = ["PB", "Polymarket", "RAY", "OB"] as const;
+    vi.mocked(useAccountStore().getProviders).mockReturnValue(new Map(keys.map(key => [key, []])));
+    const { ui } = await mountUi(match, bet);
+    expect(ui.detection.value?.awayItemId).toBe("ray-a");
+    user.extensionPrefs.pmRayNoHedge = true;
+    expect(ui.detection.value?.homeItemId).toBe("best-h");
+    expect(ui.detection.value?.awayItemId).toBe("ob-a");
+    const params = { matches: [match], config: user.config, pmRayNoHedge: true };
+    expect(detectOpportunities(params, "fullMarket")[0]?.awayItemId).toBe("ob-a");
+    const options = buildOrderOptions(bet, match, user.config, [], [...keys],
+      { getEntry: () => undefined, getPmQuoteEntry: () => undefined }, 0, true);
+    expect(options?.find(o => o.target === "Away")?.itemId).toBe("ob-a");
+    expect(detectArbLegs(bet, user.config, ["Polymarket", "RAY"], [], match.game, true)).toBeUndefined();
+    user.extensionPrefs.pmRayNoHedge = false;
+    expect(ui.detection.value?.awayItemId).toBe("ray-a");
+  });
   it("shares exact selection and quote snapshots across scanning, order building and line projection", async () => {
     const { match, bet } = fixture();
     const user = useUserStore();

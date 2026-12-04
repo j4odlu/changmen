@@ -27,6 +27,7 @@ export interface MarketWatchLoopTickInput {
   config: UserConfig;
   accounts?: ArbProfitAccount[];
   actionablePlatforms?: Iterable<PlatformId>;
+  pmRayNoHedge?: boolean;
 }
 
 export interface MarketWatchLoopTickResult {
@@ -41,6 +42,7 @@ export function runMarketWatchLoopTick(input: MarketWatchLoopTickInput): MarketW
     config: input.config,
     accounts: input.accounts,
     actionablePlatforms: input.actionablePlatforms,
+    pmRayNoHedge: input.pmRayNoHedge,
   };
   const current = detectOpportunities(detectParams, "fullMarket");
   return {
@@ -72,6 +74,7 @@ export function startMarketWatchLoop(): void {
       config,
       accounts: accountStore.accounts,
       actionablePlatforms: filterArbProviderKeys([...accountStore.getProviders().keys()], user.extensionPrefs.arbAllowedPlatforms),
+      pmRayNoHedge: user.extensionPrefs.pmRayNoHedge,
     };
 
     const matches = user.userId && matchStore.matchs.length ? matchStore.matchs : [];
@@ -89,6 +92,7 @@ export function startMarketWatchLoop(): void {
       config,
       accounts: detectParams.accounts,
       actionablePlatforms: detectParams.actionablePlatforms,
+      pmRayNoHedge: detectParams.pmRayNoHedge,
     });
     snapshot = result.snapshot;
 

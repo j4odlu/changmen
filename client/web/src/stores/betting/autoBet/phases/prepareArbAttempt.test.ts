@@ -38,6 +38,7 @@ const extensionPrefs = vi.hoisted(() => ({
   singleLeg9999UseValueBetMoney: false,
   valueBetSoftPlatforms: ["OB", "RAY", "IA", "SABA", "IMT", "Polymarket", "PB"],
   arbAllowedPlatforms: null as string[] | null,
+  pmRayNoHedge: false,
   stakeScaleByProfit: {
     enabled: false,
     minImplied: 1.05,
@@ -134,6 +135,7 @@ describe("prepareArbAttempt early return (A8 静默 continue)", () => {
   beforeEach(() => {
     loseOrderIds.clear();
     extensionPrefs.arbAllowedPlatforms = null;
+    extensionPrefs.pmRayNoHedge = false;
     extensionPrefs.stakeScaleByProfit.enabled = false;
     extensionPrefs.stakeScaleByProfit.minImplied = 1.05;
     extensionPrefs.stakeScaleByProfit.multiplier = 2;
@@ -263,7 +265,16 @@ describe("prepareArbAttempt early return (A8 静默 continue)", () => {
       expect.any(Array),
       ["PB"],
       0,
+      false,
     );
+  });
+  it("passes the PM/RAY exclusion into order selection", async () => {
+    extensionPrefs.pmRayNoHedge = true;
+    const bet = makeBet(arbSources);
+    const config = createDefaultUserConfig();
+    const spy = vi.spyOn(bet, "getOrderOptions").mockReturnValue(undefined);
+    await prepareArbAttempt({ match, bet, config, setMessage: () => {} });
+    expect(spy.mock.calls[0]?.[5]).toBe(true);
   });
 });
 

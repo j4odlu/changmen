@@ -42,6 +42,7 @@ const defaultPrefs = {
   valueBet: defaultValueBet,
   valueBetSoftPlatforms: ["OB", "RAY", "IA", "SABA", "IMT", "Polymarket", "PB"],
   arbAllowedPlatforms: null,
+  pmRayNoHedge: false,
   singleLeg9999Precheck: true,
   singleLeg9999UseValueBetMoney: false,
   singleLeg9999HigherCProbabilityOnly: false,
@@ -66,6 +67,13 @@ const defaultPrefs = {
 };
 
 describe("extensionPrefs", () => {
+  it("persists PM/RAY exclusion with a default-off, strict boolean setting", () => {
+    expect(createDefaultExtensionPrefs().pmRayNoHedge).toBe(false);
+    for (const value of [undefined, null, false, "true", 1])
+      expect(normalizeExtensionPrefs({ pmRayNoHedge: value }).pmRayNoHedge).toBe(false);
+    const saved = serializeExtensionPrefsForSave({ ...createDefaultExtensionPrefs(), pmRayNoHedge: true });
+    expect(normalizeExtensionPrefs(JSON.parse(saved)).pmRayNoHedge).toBe(true);
+  });
   it("keeps PM fee odds display opt-in and persists it without changing the price policy", () => {
     for (const value of [undefined, null, false, "true", 1])
       expect(normalizeExtensionPrefs({ pmFeeAdjustedOddsUi: value }).pmFeeAdjustedOddsUi).toBe(false);

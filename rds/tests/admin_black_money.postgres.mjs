@@ -12,10 +12,10 @@ await withTemporaryPostgres(async () => {
   const query = filters => fetchAdminBlackMoney({ pageIndex: 1, pageSize: 20, ...filters });
   try {
     await pool.query(`CREATE TABLE profiles (id uuid PRIMARY KEY, user_name text);
-      CREATE TABLE players (id bigint PRIMARY KEY, owner_user_id uuid, player_name text, platform_name text, provider text, deleted_at bigint);
+      CREATE TABLE players (id bigint PRIMARY KEY, owner_user_id uuid, player_name text, platform_name text, provider text, deleted_at bigint, account_data jsonb DEFAULT '{}');
       CREATE TABLE money_logs (id bigint PRIMARY KEY, user_id uuid, player_id bigint, type text, money float8, currency text, description text, create_at bigint, updated_at bigint)`);
     await pool.query("INSERT INTO profiles VALUES ($1,'甲'),($2,'乙')", [a, b]);
-    await pool.query("INSERT INTO players VALUES (1,$1,'已注销账号','平台甲','OB',1),(2,$2,'另一个账号','平台乙','IM',NULL)", [a, b]);
+    await pool.query("INSERT INTO players (id,owner_user_id,player_name,platform_name,provider,deleted_at) VALUES (1,$1,'已注销账号','平台甲','OB',1),(2,$2,'另一个账号','平台乙','IM',NULL)", [a, b]);
     await pool.query(`INSERT INTO money_logs VALUES
       (1,$1,1,'Lose',10,'CNY','普通备注',100,100),
       (2,$1,1,'Lose',20,'CNY','字面%_备注',200,200),
@@ -40,6 +40,22 @@ await withTemporaryPostgres(async () => {
       assert.equal((await query({ startAt: 200, endAt: 300, provider: "OB" })).total, 2);
       assert.equal((await query({ keyword: "%_" })).total, 1);
       assert.equal((await query({ keyword: "' OR true --" })).total, 0);
+    });
+    await test("prefers venue account names, searches both names, and falls back for blank or missing names", async () => {
+      const original = await query({ userId: a });
+      await pool.query("UPDATE players SET account_data=$1::jsonb WHERE id=1", [JSON.stringify({ venueAccountName: " GB-14 ", token: "synthetic-secret" })]);
+      const renamed = await query({ userId: a });
+      assert.equal(renamed.list[0].player_name, "GB-14");
+      assert.deepEqual(renamed.totals, original.totals);
+      assert.equal(renamed.total, original.total);
+      assert.equal((await query({ userId: a, keyword: "GB-14" })).total, 3);
+      assert.equal((await query({ userId: a, keyword: "已注销账号" })).total, 3);
+      assert(!JSON.stringify(renamed).includes("synthetic-secret"));
+      assert(!Object.hasOwn(renamed.list[0], "account_data"));
+      for (const data of [{ venueAccountName: "   " }, { venueAccountName: null }, {}]) {
+        await pool.query("UPDATE players SET account_data=$1::jsonb WHERE id=1", [JSON.stringify(data)]);
+        assert.equal((await query({ userId: a })).list[0].player_name, "已注销账号");
+      }
     });
     await test("soft-deleted and missing accounts retain records without joining another owner's account", async () => {
       assert.equal((await query({ userId: a })).list[0].player_name, "已注销账号");

@@ -24,7 +24,8 @@ describe("admin Lose record query", () => {
     expect(params).toEqual([[], "user", 1, 2, "OB", "%x\\%' OR true --%", 20, 40]);
     expect(sql).toContain("GROUP BY currency");
     expect(sql).toContain("ORDER BY create_at DESC, id DESC");
-    expect(sql).not.toMatch(/account_data|password|DELETE|UPDATE|INSERT/);
+    expect(sql).toContain("COALESCE(NULLIF(BTRIM(p.account_data->>'venueAccountName'), ''), p.player_name, '') AS player_name");
+    expect(sql).not.toMatch(/password|token|cookie|DELETE|UPDATE|INSERT|account_data\s*(?:,|AS\b)/);
   });
   it("returns summary even for an empty page, and propagates database failures", async () => {
     ports.query.mockResolvedValue({ rows: [{ total: 3, list: [], totals: [{ currency: "CNY", money: 99, count: 3 }] }] });

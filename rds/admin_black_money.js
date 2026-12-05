@@ -21,14 +21,14 @@ export async function fetchAdminBlackMoney(query) {
   if (query.provider)
     add("p.provider = ?", query.provider);
   if (query.keyword)
-    add("concat_ws(' ', u.user_name, p.player_name, p.platform_name, m.description, m.player_id::text) ILIKE ?", `%${query.keyword.replace(/[\\%_]/g, "\\$&")}%`);
+    add("concat_ws(' ', u.user_name, p.account_data->>'venueAccountName', p.player_name, p.platform_name, m.description, m.player_id::text) ILIKE ?", `%${query.keyword.replace(/[\\%_]/g, "\\$&")}%`);
   const from = `FROM money_logs m
     LEFT JOIN profiles u ON u.id = m.user_id
     LEFT JOIN players p ON p.id = m.player_id AND p.owner_user_id = m.user_id
     WHERE ${conditions.join(" AND ")}`;
   const { rows } = await pool.query(`WITH filtered AS (
     SELECT m.id, m.user_id, COALESCE(u.user_name, '') AS user_name,
-      m.player_id, COALESCE(p.player_name, '') AS player_name,
+      m.player_id, COALESCE(NULLIF(BTRIM(p.account_data->>'venueAccountName'), ''), p.player_name, '') AS player_name,
       COALESCE(p.platform_name, '') AS platform_name, COALESCE(p.provider, '') AS provider,
       m.money, m.currency, m.description, m.create_at, m.updated_at
     ${from}

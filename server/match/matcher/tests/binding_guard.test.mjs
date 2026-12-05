@@ -3,7 +3,7 @@ import { describe, it } from "vitest";
 import {
   applyPlatformBindings,
   bindingCompatibleWithRow,
-} from "../compose/cluster/merge_clusters.js";
+} from "../compose/cluster/merge_clusters.ts";
 import {
   GB_BAR,
   GB_FOO,

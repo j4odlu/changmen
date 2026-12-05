@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(dir, "http_proxy_relay.js"), "utf8");
+const source = readFileSync(join(dir, "http_proxy_relay_service.ts"), "utf8");
 
 describe("http_proxy_relay polymarket headers", () => {
   test("POLY_UPSTREAM_HEADERS 含 L1 必需的 POLY_NONCE", () => {

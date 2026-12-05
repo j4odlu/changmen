@@ -3,12 +3,12 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { projectClientMatchSides } from "../compose/sides/project_sources.js";
+import { projectClientMatchSides } from "../compose/sides/project_sources.ts";
 import {
   checkHomeSlotConsistency,
   checkNotSamePhysicalSide,
   checkReverseSubsetOfSources,
-} from "../compose/invariants.js";
+} from "../compose/invariants.ts";
 import {
   GB_K27,
   GB_NIP,

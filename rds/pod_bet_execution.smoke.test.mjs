@@ -8,7 +8,7 @@ const migration = readFileSync(join(here, "assets/migrations/042_pod_bet_executi
 const rayMigration = readFileSync(join(here, "assets/migrations/045_pod_ray_execution.sql"), "utf8");
 const store = readFileSync(join(here, "rds/pod_bet_execution_store.js"), "utf8");
 const service = readFileSync(join(here, "../server/backend/core/football/football_order_service.js"), "utf8");
-const routes = readFileSync(join(here, "../server/backend/core/esport-api/football_order_routes.js"), "utf8");
+const routes = readFileSync(join(here, "../server/backend/core/esport-api/football_order_dispatch.ts"), "utf8");
 const apply = readFileSync(join(here, "maintenance/apply-rds-schema.mjs"), "utf8");
 
 assert.match(migration, /UNIQUE \(user_id, alert_id, venue, player_id\)/);

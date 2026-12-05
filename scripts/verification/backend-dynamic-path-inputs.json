@@ -15,7 +15,7 @@
       "signature": "29359a651a1f2f34889133d31b20a5c4a2d6f8bb45738ff8b6a694d822a8260f"
     },
     {
-      "file": "rds/resolve_database_url.js",
+      "file": "rds/database_connection_resolution.ts",
       "selector": "pg-loader",
       "signature": "eb09bfe07a2b536cae3e041209a2a095b06f7e7be4f8f2bb7aeb51f6fd8e5852"
     },
@@ -175,7 +175,7 @@
       "count": 1
     },
     {
-      "file": "server/backend/proxy/ob_http_proxy.js",
+      "file": "server/backend/proxy/ob_http_relay.ts",
       "origin": {
         "file": "server/venues/loader/adapter_paths.mjs",
         "symbol": "requirePlatform"
@@ -188,7 +188,7 @@
       "count": 1
     },
     {
-      "file": "server/backend/proxy/pb_http_proxy.js",
+      "file": "server/backend/proxy/pb_http_relay.ts",
       "origin": {
         "file": "server/venues/loader/adapter_paths.mjs",
         "symbol": "requirePlatform"
@@ -201,7 +201,7 @@
       "count": 1
     },
     {
-      "file": "server/backend/proxy/ray_http_proxy.js",
+      "file": "server/backend/proxy/ray_http_relay.ts",
       "origin": {
         "file": "server/venues/loader/adapter_paths.mjs",
         "symbol": "requirePlatform"
@@ -214,7 +214,7 @@
       "count": 1
     },
     {
-      "file": "server/backend/proxy/ray_http_proxy.js",
+      "file": "server/backend/proxy/ray_http_relay.ts",
       "origin": {
         "file": "server/venues/loader/adapter_paths.mjs",
         "symbol": "requirePlatform"
@@ -229,7 +229,7 @@
   ],
   "dynamicSites": [
     {
-      "file": "rds/pg_pool.js",
+      "file": "rds/database_connection_resolution.ts",
       "kind": "require",
       "spec": null,
       "expression": "require.resolve(\"pg\", { paths: searchPaths })",
@@ -239,7 +239,7 @@
       ]
     },
     {
-      "file": "rds/resolve_database_url.js",
+      "file": "rds/pg_pool.js",
       "kind": "require",
       "spec": null,
       "expression": "require.resolve(\"pg\", { paths: searchPaths })",

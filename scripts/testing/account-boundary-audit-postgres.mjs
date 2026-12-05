@@ -196,7 +196,7 @@ await withTemporaryPostgres(async () => {
         return result;
       });
       try {
-        const metadata = account.syncAccountRowInKv(id, { balance: 1, currency: "CNY", totalProfit: 1 }, owner);
+        const metadata = cache.updateAccountForUser(owner, id, { balance: 1, currency: "CNY", totalProfit: 1 }, { preserveBalance: true });
         await bounded(locked.promise);
         const laterBalance = account.handleUpdateBalance({ playerId: id, balance: 200 }, owner);
         operations = Promise.all([metadata, laterBalance]);

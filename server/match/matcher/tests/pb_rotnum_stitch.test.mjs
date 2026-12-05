@@ -3,16 +3,16 @@
  */
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "vitest";
-import { clusterByGbThenName } from "../compose/cluster/merge_clusters.js";
-import { resolveIdsDryRun } from "../compose/ids/resolve_ids.js";
+import { clusterByGbThenName } from "../compose/cluster/merge_clusters.ts";
+import { resolveIdsDryRun } from "../compose/ids/resolve_ids.ts";
 import {
   listPbEventIdsForProjection,
-} from "../compose/normalize/pb_rotnum_collapse.js";
-import { projectList } from "../compose/sides/project_sources.js";
+} from "../compose/normalize/pb_rotnum_collapse.ts";
+import { projectList } from "../compose/sides/project_sources.ts";
 import {
   collectPeriods,
   resolveMatchStructure,
-} from "../compose/structure/resolve_structure.js";
+} from "../compose/structure/resolve_structure.ts";
 import { installPlugin, pmOb, pmPb } from "./fixtures.mjs";
 
 const LIVE_ID = "1633928872";
@@ -152,7 +152,7 @@ describe("PB rotNum stitch (Phase B1)", () => {
   });
 
   it("resolveRawSourceForMap falls back to sibling with LineID", async () => {
-    const { resolveRawSourceForMap } = await import("../compose/sides/project_sources.js");
+    const { resolveRawSourceForMap } = await import("../compose/sides/project_sources.ts");
     const matches = stitchMatches();
     const bets = stitchBets();
     const row = {

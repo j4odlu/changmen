@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { installPlugin, pmOb, pmRay, rawOb, rawRay, makeBets } from "../tests/fixtures.mjs";
-import { refreshExistingMatches } from "./refresh_matches.js";
-import { composeFromSnapshot, runMatchPass } from "./pipeline.js";
+import { refreshExistingMatches } from "./refresh_matches.ts";
+import { composeFromSnapshot, runMatchPass } from "./pipeline.ts";
 
 const original = { id: 42, merge_key: "match:id:3:100297:100631", game_id: "3", game: "CS2",
   title: "Ninjas in Pyjamas vs K27", start_time: pmOb.StartTime, bo: 3, round: 0,

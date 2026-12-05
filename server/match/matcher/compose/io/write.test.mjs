@@ -2,11 +2,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ write: vi.fn(), patch: vi.fn() }));
 vi.mock("@changmen/db", () => ({ isMatcherStoreReady: () => true, writeClientMatchesAsync: mocks.write }));
 vi.mock("@changmen/db/client_match_snapshot.js", () => ({ invalidateClientMatchSnapshot: vi.fn() }));
-vi.mock("../../ray_match_risk.js", () => ({ filterRayRiskMatches: rows => rows }));
-vi.mock("../../runtime_ports.js", () => ({
+vi.mock("../../ray_prematch_result_guard.ts", () => ({ filterRayRiskMatches: rows => rows }));
+vi.mock("../../runtime_ports.ts", () => ({
   publishCommittedClientMatches: vi.fn(), collectorRuntime: { patchCollectorMatchClientIds: mocks.patch },
 }));
-import { writeClientMatches } from "./write.js";
+import { writeClientMatches } from "./write.ts";
 beforeEach(() => vi.clearAllMocks());
 
 it("writes only lifecycle status for an existing ended match, preserving its full stored data", async () => {

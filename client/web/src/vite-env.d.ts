@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference path="../../packages/venue-browser/types/socketcluster-client.d.ts" />
 
 interface ImportMetaEnv {
   readonly VITE_API_BASE?: string;
@@ -32,5 +33,3 @@ declare module "*.vue" {
   const component: DefineComponent<object, object, unknown>;
   export default component;
 }
-
-declare module "socketcluster-client";

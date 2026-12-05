@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": [
+    "proxy/ob_http_relay.ts",
+    "proxy/ob_http_proxy.d.ts",
+    "proxy/ob_http_proxy.contract.ts",
+    "proxy/ray_http_relay.ts",
+    "proxy/ray_http_proxy.d.ts",
+    "proxy/ray_http_proxy.contract.ts",
+    "proxy/pb_http_relay.ts",
+    "proxy/pb_http_proxy.d.ts",
+    "proxy/pb_http_proxy.contract.ts",
+    "proxy/pm_relay_l2_service.ts",
+    "proxy/pm_relay_l2.d.ts",
+    "proxy/pm_relay_l2.contract.ts",
+    "proxy/http_proxy_relay_service.ts",
+    "proxy/http_proxy_relay.d.ts",
+    "proxy/http_proxy_relay.contract.ts"
+  ]
+}

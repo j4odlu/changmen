@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { collectorRuntime, configureMatcherRuntime, isEmbeddedMatcher,
-  publishCommittedClientMatches, setEmbeddedMatcher } from "./runtime_ports.js";
+  publishCommittedClientMatches, setEmbeddedMatcher } from "./runtime_ports.ts";
 afterEach(() => { configureMatcherRuntime(); setEmbeddedMatcher(false); });
 it("standalone computation has no implicit backend collector or publication side effects", async () => {
   expect(collectorRuntime.getCollectorHotSnapshot()).toBeUndefined();

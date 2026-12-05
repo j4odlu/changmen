@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { attachPredictFunMarketIds } from "./pf_bet_source.js";
+import { attachPredictFunMarketIds } from "./pf_bet_source.ts";
 
 describe("attachPredictFunMarketIds", () => {
   it("projects MarketID onto both Home/AwayMarketID", () => {

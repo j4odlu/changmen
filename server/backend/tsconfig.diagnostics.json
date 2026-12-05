@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": [
+    "core/diagnostics/runtime_identity_reader.ts",
+    "core/diagnostics/runtime_identity.contract.ts",
+    "core/shared/runtime_version.d.ts",
+    "core/diagnostics/memory_diagnostics.ts",
+    "core/diagnostics/memory_diagnostics.contract.ts",
+    "core/shared/memory_diag.d.ts",
+    "core/integrations/polymarket/pm_market_diagnostics.ts",
+    "core/integrations/polymarket/pm_market_observability.d.ts",
+    "core/diagnostics/pm_market_diagnostics.contract.ts"
+  ]
+}

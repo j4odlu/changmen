@@ -1,9 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
-import { composeFromSnapshot, runMatchPass, runEndPass } from "./pipeline.js";
-import { clientMatchWriteRow } from "./write_payload.js";
+import { composeFromSnapshot, runMatchPass, runEndPass } from "./pipeline.ts";
+import { clientMatchWriteRow } from "./write_payload.ts";
 import { installPlugin, pmRay } from "../tests/fixtures.mjs";
-import { filterMultiPlatform } from "./shape/live_shape.js";
-import { checkUnlockedEmpty } from "./invariants.js";
+import { filterMultiPlatform } from "./shape/live_shape.ts";
+import { checkUnlockedEmpty } from "./invariants.ts";
 import { setTeamPlugin } from "@changmen/match-identity/teams/team_key.js";
 
 const ray = { SourceMatchID: "basket1", SourceGameID: 1072082, Home: "Melbourne United", Away: "Sydney Kings",

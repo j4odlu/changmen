@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "include": [
+    "core/http/**/*.ts",
+    "proxy/ia_http_relay.ts",
+    "proxy/ia_http_proxy.d.ts",
+    "proxy/ia_http_proxy.contract.ts",
+    "static_file_handler.ts",
+    "static_files.d.ts",
+    "public/public_path_mapping.ts",
+    "public/paths.d.ts"
+  ]
+}

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { checkBetsWithinPeriods } from "../compose/invariants.js";
-import { applyLiveShape, trimMapZeroLive } from "../compose/shape/live_shape.js";
+import { checkBetsWithinPeriods } from "../compose/invariants.ts";
+import { applyLiveShape, trimMapZeroLive } from "../compose/shape/live_shape.ts";
 import {
   collectPeriods,
   resolveMatchStructure,
   resolveRowBo,
   resolveRowStructure,
-} from "../compose/structure/resolve_structure.js";
+} from "../compose/structure/resolve_structure.ts";
 
 function obMatches(bo = 3) {
   return {

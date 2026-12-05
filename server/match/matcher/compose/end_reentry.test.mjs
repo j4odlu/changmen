@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { installPlugin, makeBets, pmOb, pmPm, pmRay, rawOb, rawRay } from "../tests/fixtures.mjs";
 
 const state = vi.hoisted(() => ({ rows: [], matches: {}, bets: {}, writes: [], inserts: vi.fn() }));
-vi.mock("./io/snapshot.js", () => ({
+vi.mock("./io/snapshot.ts", () => ({
   loadSnapshot: async () => structuredClone({ matches: state.matches, clientRows: state.rows,
     alignClientRows: state.rows, bets: state.bets, timers: {} }),
 }));
@@ -15,20 +15,20 @@ vi.mock("@changmen/db", () => ({
     insertClientMatchStub: state.inserts,
   }),
 }));
-vi.mock("./io/write.js", () => ({
+vi.mock("./io/write.ts", () => ({
   writeClientMatches: async (active, now, { endedRows, markEndedIds }) => {
     state.writes.push(structuredClone({ active, endedRows, markEndedIds }));
     const ended = new Set([...markEndedIds, ...endedRows.map(row => row.ID)]);
     for (const row of state.rows) if (ended.has(Number(row.id))) row.ended_at ??= now;
   },
 }));
-vi.mock("../ops/backfill_platform_match_ids.js", () => ({
+vi.mock("../ops/backfill_platform_match_ids.ts", () => ({
   backfillPlatformMatchIdsForIdMerges: async () => ({ updated: 0 }),
 }));
-vi.mock("../lib/write_guard.js", async original => ({
+vi.mock("../lib/write_guard.ts", async original => ({
   ...await original(), assertComposerMayWrite: () => ({ ok: true }),
 }));
-import { composeOnce } from "./compose_once.js";
+import { composeOnce } from "./compose_once.ts";
 
 const start = Date.now() - 3600000;
 const links = { OB: "ob1", RAY: "ray1", Polymarket: "pm1" };

@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "include": [
+    "core/esport-api/football_order_dispatch.ts",
+    "core/esport-api/common_api_handler.ts",
+    "core/esport-api/disabled_v4_handler.ts",
+    "core/esport-api/football_order_routes.d.ts",
+    "core/esport-api/hg_follow.d.ts",
+    "core/esport-api/v4_router.d.ts",
+    "core/esport-api/api_routes.contract.ts"
+  ]
+}

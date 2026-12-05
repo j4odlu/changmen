@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { reconcileClustersByName } from "../compose/cluster/reconcile_by_name.js";
+import { reconcileClustersByName } from "../compose/cluster/reconcile_by_name.ts";
 
 const T0 = 1_800_000_000_000;
 

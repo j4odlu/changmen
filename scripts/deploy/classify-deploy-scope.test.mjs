@@ -14,7 +14,7 @@ describe("classifyDeployScope", () => {
 
   it("backend-only for server paths", () => {
     assert.equal(classifyDeployScope(["server/backend/server.js"]), "backend");
-    assert.equal(classifyDeployScope(["server/match/matcher/index.js"]), "backend");
+    assert.equal(classifyDeployScope(["server/match/matcher/index.ts"]), "backend");
     assert.equal(classifyDeployScope(["deploy/scripts/deploy-server-remote.sh"]), "backend");
     for (const file of ["server/venues/loader/adapter_paths.mjs", "server/venues/registry/runtime/ob/node/session.js",
       "server/venues/package.json", "server/venues/sync-backend-bundle.mjs", "rds/pg_pool.js"])

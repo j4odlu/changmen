@@ -67,11 +67,11 @@ await withTemporaryPostgres(async({temporary})=>{
     });
     const {fetchPlatformMatchesForHiddenClientMatches}=await import('../../rds/rds/matcher_store.js');
     const hidden=async()=> (await fetchPlatformMatchesForHiddenClientMatches([{id:51,matchs:{OB:'history-51'}}])).map(r=>({...r,match_id:r.match_id==null?null:Number(r.match_id)}));
-    // matcher_data.js normalizes match_id to Number before producing UI output.
-    assert.match(readFileSync(path.join(root,'server/match/matcher/ui/matcher_data.js'),'utf8'),/match_id: raw.match_id != null \? Number\(raw.match_id\) : null/);
+    // matcher_data.ts normalizes match_id to Number before producing UI output.
+    assert.match(readFileSync(path.join(root,'server/match/matcher/ui/matcher_data.ts'),'utf8'),/match_id: raw.match_id != null \? Number\(raw.match_id\) : null/);
     const beforeHidden=await hidden();assert.equal(beforeHidden[0].home,'Latest');
     await pool.query("INSERT INTO client_matches(id,title,built_at,ended_at,matchs) VALUES(51,'UI hidden',9999999999999,1,'{\"OB\":\"history-51\"}')");
-    const {fetchMatcherHiddenClientMatches}=await import('../../server/match/matcher/ui/matcher_data.js');
+    const {fetchMatcherHiddenClientMatches}=await import('../../server/match/matcher/ui/matcher_data.ts');
     const hiddenApi=async()=>{const {updatedAt,...wire}=await fetchMatcherHiddenClientMatches();return wire;};
     const beforeApi=await hiddenApi();
     await check('explicit migration preserves every row, duplicate, timestamp and identity value',async()=>{

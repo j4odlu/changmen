@@ -9,9 +9,9 @@ import {
   setPlatform as setPlatformRow,
 } from "@changmen/storage/platform_storage";
 import * as dbStore from "../db/store.js";
-import { installBackendMatcherRuntime } from "../matcher/runtime.js";
+import { installBackendMatcherRuntime } from "../matcher/runtime.ts";
 import { adapterRequire } from "../shared/adapter_paths.js";
-import { isEmbeddedMatcher } from "../shared/matcher_mode.js";
+import { isEmbeddedMatcher } from "../shared/matcher_mode.ts";
 import { ESPORT_DATA_DIR } from "../shared/storage_paths.js";
 import { createDefaultOddsApi } from "./default_odds.js";
 import { attachPmPrematchPrices } from "./pm_prematch.js";

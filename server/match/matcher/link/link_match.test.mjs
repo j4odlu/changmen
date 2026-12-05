@@ -52,7 +52,7 @@ vi.mock("../../../backend/core/esport-api/store.js", () => ({
   },
 }));
 
-vi.mock("../ops/match_merge_once.js", () => ({
+vi.mock("../ops/match_merge_once.ts", () => ({
   ensureTeamPlugin: vi.fn(async () => {}),
   invalidateTeamPlugin: vi.fn(),
   matchMergeOnce: vi.fn(async () => {
@@ -61,11 +61,11 @@ vi.mock("../ops/match_merge_once.js", () => ({
   }),
 }));
 
-vi.mock("../ops/rds_snapshot_cache.js", () => ({
+vi.mock("../ops/rds_snapshot_cache.ts", () => ({
   invalidateMatcherRdsSnapshot: vi.fn(),
 }));
 
-vi.mock("../ui/merge_mode.js", () => ({
+vi.mock("../ui/merge_mode.ts", () => ({
   resetMatcherUiTeamPlugin: vi.fn(),
 }));
 
@@ -75,7 +75,7 @@ describe("linkPlatformToClientMatch write order", () => {
   });
 
   it("patches client_matches.matchs before platform side override", async () => {
-    const { linkPlatformToClientMatch } = await import("./index.js");
+    const { linkPlatformToClientMatch } = await import("./index.ts");
     const result = await linkPlatformToClientMatch({
       platform: "PB",
       sourceMatchId: "1632372802",

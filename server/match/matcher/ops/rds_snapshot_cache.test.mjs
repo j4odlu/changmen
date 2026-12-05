@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeBetsSnapshotRdsTruth, mergePlatformMatchesSnapshot } from "./rds_snapshot_cache.js";
+import { mergeBetsSnapshotRdsTruth, mergePlatformMatchesSnapshot } from "./rds_snapshot_cache.ts";
 
 describe("mergePlatformMatchesSnapshot", () => {
   it("preserves RDS ClientMatchId when hot collector row lacks link", () => {

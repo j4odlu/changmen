@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const rate = vi.hoisted(() => ({ limited: false }));
 const certificateError = vi.hoisted(() => ({ value: null }));
-vi.mock("./login_rate_limit.js", () => ({ checkLoginRateLimit: () => rate, recordLoginFailure: vi.fn(), recordLoginSuccess: vi.fn() }));
+vi.mock("./login_rate_limit.ts", () => ({ checkLoginRateLimit: () => rate, recordLoginFailure: vi.fn(), recordLoginSuccess: vi.fn() }));
 vi.mock("../shared/client_cert_gate.js", () => ({ certLoginBindError: () => certificateError.value, clientCertCnFromSubject: () => "river" }));
 vi.mock("./browser_session.js", () => ({ browserSessionEnabled: () => true, setBrowserSessionCookie: (res, token) => res.setHeader("Set-Cookie", token) }));
 import { login } from "./login_service.js";

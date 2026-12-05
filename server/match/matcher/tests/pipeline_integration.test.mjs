@@ -3,13 +3,13 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { clusterByGbThenName } from "../compose/cluster/merge_clusters.js";
-import { resolveIdsDryRun } from "../compose/ids/resolve_ids.js";
-import { checkNotSamePhysicalSide } from "../compose/invariants.js";
-import { filterActiveClientMatches } from "../compose/shape/ended_filter.js";
-import { applyLiveShape, filterMultiPlatform } from "../compose/shape/live_shape.js";
-import { projectList } from "../compose/sides/project_sources.js";
-import { resolveMatchStructure } from "../compose/structure/resolve_structure.js";
+import { clusterByGbThenName } from "../compose/cluster/merge_clusters.ts";
+import { resolveIdsDryRun } from "../compose/ids/resolve_ids.ts";
+import { checkNotSamePhysicalSide } from "../compose/invariants.ts";
+import { filterActiveClientMatches } from "../compose/shape/ended_filter.ts";
+import { applyLiveShape, filterMultiPlatform } from "../compose/shape/live_shape.ts";
+import { projectList } from "../compose/sides/project_sources.ts";
+import { resolveMatchStructure } from "../compose/structure/resolve_structure.ts";
 import {
   GB_K27,
   GB_NIP,

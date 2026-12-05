@@ -37,7 +37,7 @@ it("allows reviewed public data operations, shared rules and Node storage infras
     ["server/backend/main.js", "rds/profile_metadata.js"],
     ["rds/main.js", "server/storage/load_env.ts"],
     ["rds/rds/team_store.js", "packages/match-identity/index.ts"],
-    ["server/match/matcher/index.js", "packages/match-identity/index.ts"],
+    ["server/match/matcher/index.ts", "packages/match-identity/index.ts"],
     ["packages/match-identity/index.ts", "packages/shared/time/match_time.ts"],
     ["client/web/src/main.ts", "packages/shared/odds_format.ts"],
   ]) expect(sourceLayerViolation(file, target, policy)).toBeNull();

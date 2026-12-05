@@ -1,0 +1,2 @@
+export const POLYMARKET_BUILDER_CODE_DEFAULT: '0x58ec38dac8719b354dfd2a47d6ac27ab01babea9102a993c1abe4af30ec2883f';
+export function resolvePolymarketBuilderCode(): string;

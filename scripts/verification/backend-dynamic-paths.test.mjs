@@ -30,6 +30,9 @@ it("certifies all original dynamic sites and the recursively expanded default pr
   expect(certificate.productionEnvironmentCertified).toBe(false);
   expect(certificate.expandedRecords.every(row => row.certified && row.proof)).toBe(true);
   expect(certificate.graph.files).toContain("server/venues/registry/runtime/ob/session.js");
+  expect(certificate.graph.files).toContain("rds/database_connection_resolution.ts");
+  expect(policy.sourceContracts.find(row => row.selector === "pg-loader" && row.file === "rds/database_connection_resolution.ts")?.signature)
+    .toBe("eb09bfe07a2b536cae3e041209a2a095b06f7e7be4f8f2bb7aeb51f6fd8e5852");
   expect(certificate.graph.files.some(file => file.startsWith("server/platform-probes/"))).toBe(false);
   expect(certificate.graph.files.some(file => file.startsWith("client/") || file.startsWith("packages/venue-adapter/"))).toBe(false);
 });

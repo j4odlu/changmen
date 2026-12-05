@@ -7,30 +7,7 @@ import { computeLogWindow, filterRelevantLogs, groupMetaLabel, linkTypeLabel } f
 import { summarizeUserLog } from "./logs.js";
 import { normalizeOrderRow, footballOrderToLogOrderRow, diagnosticOrderRecords, directObservationResult } from "./payload.js";
 
-async function resolveLookupUser(opts) {
-  const userId = String(opts?.userId || "").trim();
-  if (userId)
-    return fetchUserById(userId);
-  const userName = String(opts?.userName || "").trim();
-  if (userName)
-    return fetchUserByName(userName);
-  return null;
-}
-
-async function lookupObservationOnly(user, anchor, link = 0, selector = {}, preferDirect = false) {
-  const query = await fetchOrderObservations(user.id, link, 2000, [], selector);
-  const observation = summarizeOrderObservations(query);
-  if (!observation.events?.length)
-    return { ok: false, error: observation.status === "unavailable" ? "执行观察记录暂不可用" : "未找到订单或执行记录（可能尚未上传）" };
-  // [changmen 扩展] 按事件的明确身份批量读取当前订单，不通过时间或平台相同猜测关联。
-  const refs = observation.events.filter(event => event.provider && event.orderId && event.accountId !== undefined);
-  const links = [...new Set(refs.map(event => event.linkId).filter(value => Number.isSafeInteger(value) && value !== 0))];
-  const candidates = preferDirect && links.length ? await fetchOrdersByLinks(user.id, links) : [];
-  const orders = candidates.filter(order => refs.some(event => String(order.order_id) === event.orderId
-    && order.provider === event.provider && Number(order.player_id) === event.accountId && Number(order.link) === event.linkId));
-  const resolvedLink = link || (new Set(observation.events.map(event => event.linkId)).size === 1 ? observation.events[0].linkId : 0);
-  return directObservationResult(user, anchor, resolvedLink, query, orders, Boolean(link) || (preferDirect && links.length > 0));
-}
+import { resolveLookupUser, lookupObservationOnly } from "./lookup_query_support.ts";
 
 export async function lookupOrderLogs(opts) {
   const user = await resolveLookupUser(opts);

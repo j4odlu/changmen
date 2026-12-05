@@ -2,13 +2,13 @@
 
 `@changmen/matcher`：合场算法（`compose/`）、调度循环、人工关联 Web 面板。
 
-`compose/util/time.ts`、`compose/util/swap.ts`、`compose/ids/dedupe_rows.ts`、`compose/normalize/platform_entry.ts` 和 `compose/normalize/native_bets.ts` 使用严格 TypeScript，由 Node 26 直接加载；`npm run typecheck --workspace=@changmen/matcher` 覆盖包内全部 TS 源码与类型契约。归一化输入与输出类型位于 `compose/normalize/types.ts`，原始快照保留额外字段，比赛条目保留原始行引用。其余 JS 模块仍按原入口运行。
+合场、调度、运维及人工 UI 源码使用严格 TypeScript，由 Node 26 直接加载；`npm run typecheck --workspace=@changmen/matcher` 覆盖包内全部 TS 源码与类型契约。归一化输入与输出类型位于 `compose/normalize/types.ts`，原始快照保留额外字段，比赛条目保留原始行引用。已公开的 `.js` 子路径由包导出映射到 TS 源码；`lib/heartbeat.js` 保留为发布和回滚健康检查的文件路径入口，`ui/public/matcher_config.js` 仍作为浏览器静态脚本交付。
 
 主客交换公共入口为 `@changmen/matcher/compose/util/swap`，盘口归一化公共入口为 `@changmen/matcher/compose/normalize/native_bets`；两者旧 `.js` 子路径已移除。原盘口筛选、同图优先级、赔率舍入/截断及 PF token/marketId 缓存规则保持不变。
 
 matchMerge 循环**内嵌在 `changmen-esport`**（`npm run web` / PM2 `changmen-esport`），本目录提供合并库、运维 API 与可选人工 UI。
 
-matcher 页面按这一套 composer 合场链路展示状态、最近合场时间和“立即合场”；人工关联也调用同一个 composer。页面不再提供启停循环按钮、重复的写路径标签或独立 Composer 对照入口。下文独立 UI、对照和试算命令是开发工具，不是另一套生产合场进程。
+matcher 页面按这一套 composer 合场链路展示状态、最近合场时间和“立即合场”；人工关联也调用同一个 composer。页面不再提供启停循环按钮、重复的写路径标签或独立 Composer 对照入口。下文独立 UI 和试算命令是开发工具，不是另一套生产合场进程。
 
 ## 目录
 
@@ -18,7 +18,6 @@ matcher 页面按这一套 composer 合场链路展示状态、最近合场时�
 | `ops/` | 运维动作：align、backfill、auto_register_teams、快照缓存、单次 matchMerge |
 | `link/` | 人工关联 API |
 | `ui/` | 人工关联面板（4567 / 同源 `/matcher`） |
-| `ui/compare/` | 只读对照页（4568）：左 RDS / 右纯场馆模拟 |
 | `lib/` | 配置、env、心跳、写库互斥守卫 |
 
 ## 入口
@@ -26,14 +25,13 @@ matcher 页面按这一套 composer 合场链路展示状态、最近合场时�
 | 入口 | 命令 | 端口 | 作用 |
 |------|------|------|------|
 | **内嵌合并循环** | `npm run web`（backend 启动时自动） | 无独立端口 | 每 30s（`MATCHER_INTERVAL_MS`）matchMerge + 每小时 client_matches archive |
-| **人工 UI** | `npm run matcher:ui` → backend `scripts/matcher-ui.mjs` → `ui/server.js` | `4567`（`MATCHER_UI_PORT`） | 装配鉴权及采集端口后启动；**非生产必需** |
-| **主站桥接** | 随 `npm run web` | 同源 `/matcher/`、`/matcher/api/*` | backend `http_bridge.js` 把 API 转给 matcher Express |
-| **对照页** | `npm run composer:ui` → `ui/compare/server.js` | `4568`（`COMPOSER_UI_PORT`） | 左 RDS `client_matches` / 右 `fromVenuesOnly` 模拟；**禁止写库** |
-| **独立合场循环** | `npm run composer:start` → `compose/loop.js` | 无 | 默认 dry-run，WRITE 会被互斥守卫拒绝 |
+| **人工 UI** | `npm run matcher:ui` → backend `scripts/matcher-ui.mjs` → `ui/server.ts` | `4567`（`MATCHER_UI_PORT`） | 装配鉴权及采集端口后启动；**非生产必需** |
+| **主站桥接** | 随 `npm run web` | 同源 `/matcher/`、`/matcher/api/*` | backend 经 `@changmen/matcher/ui/http_bridge.js` 把 API 转给 matcher Express |
+| **独立合场循环** | `npm run composer:start` → `compose/loop.ts` | 无 | 默认 dry-run，WRITE 会被互斥守卫拒绝 |
 
-间隔、端口等环境变量由 `lib/config.js` 统一读取（勿在多处写 `process.env.MATCHER_*`）。
+间隔、端口等环境变量由 `lib/config.ts` 统一读取（勿在多处写 `process.env.MATCHER_*`）。
 
-`lib/env.js` 优先包内 `.env`，`lib/env_composer.js` 优先 `server/backend/.env`。合并两者属行为变更，需单独评估。
+`lib/env.ts` 优先包内 `.env`，`lib/env_composer.ts` 优先 `server/backend/.env`。合并两者属行为变更，需单独评估。
 
 ## 合场管线
 
@@ -64,7 +62,7 @@ PM 赛事身份匹配、已到开赛时间且明确结束时，整场结束，�
 - `rds` — 经 `@changmen/db` 读写 `platform_matches` / `client_matches` 等
 - `server/match/resolver`（`@changmen/team-resolver`）— 可选队名 canonical 插件
 
-matcher 源码不导入 backend。backend 经 `runtime_ports.js` 注入采集热快照、提交发布、人工结束缓存移除及鉴权；缺少宿主鉴权时拒绝访问。
+matcher 源码不导入 backend。backend 经 `@changmen/matcher/runtime_ports.js` 注入采集热快照、提交发布、人工结束缓存移除及鉴权；缺少宿主鉴权时拒绝访问。
 独立 compose 只使用 DB，不会为读取或写后通知隐式加载 backend store。
 
 backend 列表与 matcher 面板共用 DB 包的活跃列表快照缓存。行与版本在同一 SQL 语句中读取，版本覆盖人工修改及 PM 附加状态；失效会阻止在途旧读取发布。
@@ -87,7 +85,6 @@ backend 列表与 matcher 面板共用 DB 包的活跃列表快照缓存。行�
 cd changmen
 npm run web             # backend + 内嵌 matchMerge 循环
 npm run matcher:ui      # 人工关联 UI http://localhost:4567
-npm run composer:ui     # 对照页 http://localhost:4568
 npm run composer:once   # 干跑一次合场（默认不写库）
 npm run composer:diff   # vs 当前 RDS
 npm run composer:start  # 独立合场循环（默认不写库）

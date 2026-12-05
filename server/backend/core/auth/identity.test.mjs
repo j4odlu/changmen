@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { authenticateIdentity } from "./identity.js";
+import { authenticateIdentity } from "./identity.ts";
 const deps = { authResolveBrowserSession: vi.fn(), authGetUserStatus: vi.fn() };
 const cookie = { id: "browser", userId: "u", jwtSessionId: "epoch" };
 beforeEach(() => {

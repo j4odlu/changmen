@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
-import { clientMatchWithPmStatus } from "./matcher_data.js";
-import { formatPmMatchStatus } from "./pm_match_status.js";
+import { clientMatchWithPmStatus } from "./matcher_data.ts";
+import { formatPmMatchStatus } from "./pm_match_status.ts";
 import { buildPmSportSnapshot } from "../../../collectors/polymarket-sports/parse_sport.ts";
 
 const html = readFileSync(new URL("./public/index.html", import.meta.url), "utf8");

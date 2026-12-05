@@ -103,7 +103,7 @@ resolver 与 matcher 通过 workspace 依赖复用；测试：`npm run test --wo
 
 ### `server/match/matcher` (`@changmen/matcher`)
 
-合场算法（`compose/`）、调度循环、运维动作（`ops/`）、人工关联（`link/` + `ui/`）、只读对照页（`ui/compare/`）。
+合场算法（`compose/`）、调度循环、运维动作（`ops/`）、人工关联（`link/` + `ui/`）。
 
 ## client / server 说明
 

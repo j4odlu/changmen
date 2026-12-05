@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { configureMatcherRuntime } from "../runtime_ports.js";
-import { createMatcherAuthMiddleware, resolveMatcherUser } from "./matcher_auth.js";
+import { configureMatcherRuntime } from "../runtime_ports.ts";
+import { createMatcherAuthMiddleware, resolveMatcherUser } from "./matcher_auth.ts";
 afterEach(() => { configureMatcherRuntime(); vi.unstubAllEnvs(); });
 it("rejects access when no host auth was installed", async () => {
   vi.stubEnv("MATCHER_SKIP_AUTH", "0");

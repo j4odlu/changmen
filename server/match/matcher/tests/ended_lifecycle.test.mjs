@@ -4,8 +4,8 @@ import {
   findReuseIdByPlatformOverlap,
   matchsSignature,
 } from "@changmen/match-identity/ids/client_match_ids.js";
-import { clientMatchWriteRow } from "../compose/write_payload.js";
-import { resolveIdsDryRun } from "../compose/ids/resolve_ids.js";
+import { clientMatchWriteRow } from "../compose/write_payload.ts";
+import { resolveIdsDryRun } from "../compose/ids/resolve_ids.ts";
 
 describe("ended lifecycle identity reuse", () => {
   it("clientMatchWriteRow carries ended_at for ended writes", () => {

@@ -5,7 +5,7 @@ import {
   computeRecommendations,
   dashboardRowsFromSnapshot,
   isPlatformMatchLinkedForRec,
-} from "./matcher_data.js";
+} from "./matcher_data.ts";
 
 const T0 = Date.parse("2026-08-08T01:45:00+08:00");
 

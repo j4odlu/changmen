@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  },
+  "include": [
+    "core/admin_tools/order_observation_service.ts",
+    "core/admin_tools/order_observation.d.ts",
+    "core/admin_tools/order_observation.contract.ts"
+  ]
+}

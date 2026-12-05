@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { normalizeMatchesShape } from "../compose/io/snapshot.js";
+import { normalizeMatchesShape } from "../compose/io/snapshot.ts";
 import {
   alignUnmatchedToClientMatches,
   MERGE_START_TIME_TOLERANCE_MS,
-} from "../ops/align_unmatched_to_client.js";
+} from "../ops/align_unmatched_to_client.ts";
 import { setTeamPlugin } from "@changmen/match-identity/teams/team_key.js";
 
 const START = 1_700_000_000_000;

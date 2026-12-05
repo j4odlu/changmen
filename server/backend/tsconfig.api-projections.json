@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "include": [
+    "core/esport-api/market_index_projection.ts",
+    "core/esport-api/user_kv_projection.ts",
+    "core/esport-api/empty_report_projection.ts",
+    "core/esport-api/filter_market_index_by_matches.d.ts",
+    "core/esport-api/user_kv.d.ts",
+    "core/esport-api/stubs.d.ts",
+    "core/esport-api/api_projection.contract.ts",
+    "core/esport-api/sport_venue_projection.ts",
+    "core/esport-api/sport_venue_ingest.d.ts",
+    "core/esport-api/sport_venue_ingest.contract.ts",
+    "core/esport-api/football_market_policy.ts",
+    "core/esport-api/sport_football_markets.d.ts",
+    "core/esport-api/football_market_policy.contract.ts",
+    "core/esport-api/ob_sport_odds_projection.ts",
+    "core/esport-api/sport_ob_odds.d.ts",
+    "core/esport-api/ob_sport_odds.contract.ts"
+  ]
+}

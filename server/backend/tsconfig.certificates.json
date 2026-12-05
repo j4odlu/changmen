@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "include": [
+    "core/certificates/certificate_admin_routes.ts",
+    "core/certificates/routes.d.ts",
+    "core/certificates/issuer.d.ts",
+    "core/certificates/routes.contract.ts",
+    "core/certificates/certificate_issuer.ts",
+    "core/certificates/issuer.contract.ts"
+  ]
+}

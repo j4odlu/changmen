@@ -1,9 +1,9 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { readJsonBody, jsonResponse } from "./body.js";
-import { compose } from "./compose.js";
-import { seedRequestContext } from "./context.js";
-import { catchErrors, sendUnhandledError } from "./errors.js";
+import { readJsonBody, jsonResponse } from "./body.ts";
+import { compose } from "./compose.ts";
+import { seedRequestContext } from "./context.ts";
+import { catchErrors, sendUnhandledError } from "./errors.ts";
 
 function mockReq(overrides = {}) {
   return {
@@ -138,7 +138,7 @@ describe("catchErrors", () => {
 
 describe("withTiming", () => {
   it("waits for finish when headersSent but body still streaming", async () => {
-    const { withTiming } = await import("./timing.js");
+    const { withTiming } = await import("./timing.ts");
     const req = mockReq({ method: "GET", url: "/slow-static" });
     seedRequestContext(req);
     const res = mockRes();

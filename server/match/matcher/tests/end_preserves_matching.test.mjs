@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { composeFromSnapshot, runEndPass, runMatchPass } from "../compose/pipeline.js";
-import { matchingPlatformSources } from "../lib/match_lifecycle.js";
+import { composeFromSnapshot, runEndPass, runMatchPass } from "../compose/pipeline.ts";
+import { matchingPlatformSources } from "../lib/match_lifecycle.ts";
 import { installPlugin, pmOb, pmRay } from "./fixtures.mjs";
 
 function fixture(endedAt = 123) {

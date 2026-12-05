@@ -8,7 +8,7 @@ vi.mock("@changmen/db", () => ({
 }));
 vi.mock("@changmen/team-resolver/team_db", () => ({ loadAndCreatePlugin: async () => ({}) }));
 vi.mock("@changmen/match-identity/teams/team_key.js", () => ({ setTeamPlugin: vi.fn() }));
-import { loadSnapshot, resetTeamPluginCache } from "./snapshot.js";
+import { loadSnapshot, resetTeamPluginCache } from "./snapshot.ts";
 beforeEach(() => { vi.clearAllMocks(); resetTeamPluginCache(); });
 it("does not compose from degraded identity rows when the lifecycle query failed", async () => {
   mocks.lifecycle.mockResolvedValue(null);

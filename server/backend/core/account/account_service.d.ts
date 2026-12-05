@@ -1,0 +1,26 @@
+import type { PlayerOwnershipRow } from "./player_ownership.js";
+export { isPredictFunPlayerRow } from "./player_ownership.js";
+export { emptyPage } from "../esport-api/stubs.js";
+export interface AccountServiceResult { ok: boolean; info?: unknown; msg?: unknown; direct?: unknown }
+export type AccountServiceBody = Record<string, unknown>;
+export declare function handleCreateTagPlatform(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleGetTagPlatforms(): Promise<AccountServiceResult>;
+export declare function isPredictFunClientSaveOrderRequest(body: AccountServiceBody | null | undefined, orders: unknown, player: PlayerOwnershipRow | null | undefined): boolean;
+export declare function handleUpdateBalance(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleDeletePlayer(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleGetMoneyLogs(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleGetMoneyLog(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleSaveMoneyLog(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleDeleteMoneyLog(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleGetPlayerOrder(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleSaveOrder(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleGetUsers(): AccountServiceResult;
+export declare function handleSaveAccounts(accounts: unknown, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleSaveSportAccount(body: unknown, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleSaveData(key: unknown, content: unknown, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleGetData(key: unknown, userId: unknown): AccountServiceResult;
+export declare function handleGetUserProfit(): Promise<AccountServiceResult>;
+export declare function handleGetOrderList(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleSaveOrderBind(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleRebindOrderLink(body: AccountServiceBody | null | undefined, userId: unknown): Promise<AccountServiceResult>;
+export declare function handleSaveUserLog(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult>;

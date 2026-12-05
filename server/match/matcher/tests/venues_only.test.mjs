@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { snapshotFromVenuesOnly } from "../compose/io/venues_only.js";
-import { composeFromSnapshot } from "../compose/pipeline.js";
+import { snapshotFromVenuesOnly } from "../compose/io/venues_only.ts";
+import { composeFromSnapshot } from "../compose/pipeline.ts";
 
 describe("fromVenuesOnly", () => {
   it("剥离 client 链接且不产生 seed 簇", () => {

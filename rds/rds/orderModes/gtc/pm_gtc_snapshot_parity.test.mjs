@@ -13,7 +13,7 @@ import * as nativeOrders from "../../native_orders.js";
 // [changmen 扩展] 本阶段之前的 mutatePmGtc 与此固定提交相同；不重录旧保护基线。
 const path = "server/db/rds/orderModes/gtc/pm_gtc_store.js";
 const before = execFileSync("git", ["show", `e901bb596952256284cd8a9eb8b73b572c963915:${path}`], { encoding: "utf8" });
-const after = fs.readFileSync(new URL("./pm_gtc_store.js", import.meta.url), "utf8");
+const after = fs.readFileSync(new URL("../../../gtc_execution_persistence.ts", import.meta.url), "utf8");
 const compatibleBefore = execFileSync("git", ["show", `3465fe5d3089e3935778e3e8eb4f8dd9709aa36d:${path}`], { encoding: "utf8" });
 const json = value => JSON.parse(JSON.stringify(value));
 
@@ -36,6 +36,13 @@ async function run(source, row, command, failAt, onSnapshot, pending) {
     "../../native_orders.js": nativeOrders,
     "../../pm_orders_minimal.js": minimalOrders,
   };
+  Object.assign(dependencies, {
+    "./rds/common.js": dependencies["../../common.js"],
+    "./rds/native_orders.js": dependencies["../../native_orders.js"],
+    "./rds/orderModes/gtc/pm_gtc_financial.js": financial,
+    "./rds/orderModes/gtc/pm_gtc_settlement.js": settlement,
+    "./rds/orderModes/gtc/pm_gtc_order_snapshot.js": snapshot,
+  });
   const exports = {};
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   vm.runInNewContext(compiled, { exports, require: id => {

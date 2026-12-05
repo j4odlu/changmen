@@ -10,10 +10,10 @@ await withTemporaryPostgres(async () => {
   const cache = await import("../../rds/client_match_snapshot.js");
   const backend = await import("../../server/backend/core/db/store.js");
   const collector = (await import("../../server/backend/core/esport-api/store.js")).default;
-  const matcher = await import("../../server/match/matcher/ops/rds_snapshot_cache.js");
-  const runtime = await import("../../server/match/matcher/runtime_ports.js");
-  const writer = await import("../../server/match/matcher/compose/io/write.js");
-  const { installBackendMatcherRuntime } = await import("../../server/backend/core/matcher/runtime.js");
+  const matcher = await import("@changmen/matcher/ops/rds_snapshot_cache.js");
+  const runtime = await import("@changmen/matcher/runtime_ports.js");
+  const writer = await import("../../server/match/matcher/compose/io/write.ts");
+  const { installBackendMatcherRuntime } = await import("../../server/backend/core/matcher/runtime.ts");
   const pool = db.getPgPool();
   const checks = [];
   async function check(name, run) { await run(); checks.push(name); console.log(`PASS ${name}`); }
@@ -143,7 +143,7 @@ await withTemporaryPostgres(async () => {
       assert.deepEqual((await lists()).wire.map(m => m.ID), [2]);
     });
     await check("composer identity and align share full lifecycle rows including ended and PM fields", async () => {
-      const { loadSnapshot } = await import("../../server/match/matcher/compose/io/snapshot.js");
+      const { loadSnapshot } = await import("../../server/match/matcher/compose/io/snapshot.ts");
       const lifecycle = await loadSnapshot({ registerTeams: false });
       assert.equal(lifecycle.clientRows, lifecycle.alignClientRows);
       assert.equal(lifecycle.clientMatchSnapshotScope, "all");
@@ -176,7 +176,7 @@ await withTemporaryPostgres(async () => {
     });
     await check("assembled matcher HTTP API rejects unauthenticated local requests", async () => {
       installBackendMatcherRuntime(collector);
-      const { createMatcherApiApp } = await import("../../server/match/matcher/ui/create_matcher_api_app.js");
+      const { createMatcherApiApp } = await import("../../server/match/matcher/ui/create_matcher_api_app.ts");
       const server = createServer(createMatcherApiApp());
       await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
       try {

@@ -45,6 +45,21 @@ import {
   assertSignedOrderMatchesPredictAccount,
   loadPfPlayerPredictAccount,
 } from "./pf_account_bind.js";
+import { parseEsportJsonField, requirePlayerId } from "./pf_request_fields.ts";
+import { assertPfPlayer, alignPfOrderWithOfficial } from "./pf_client_order_helpers.ts";
+import { handlePfCheckBet, handlePfHouseRedeemResolved, handlePfRecoverStuckOrders } from "./pf_client_compatibility.ts";
+import { handlePfGetOrder } from "./pf_client_get_order.ts";
+import { handlePfGetOrders } from "./pf_client_get_orders.ts";
+import { handlePfRefreshBalance, handlePfSettleOpenOrders } from "./pf_client_balance.ts";
+import { handlePfSubmitSell } from "./pf_client_submit_sell.ts";
+import { handlePfSubmitOrder } from "./pf_client_submit_order.ts";
+export { handlePfSubmitOrder } from "./pf_client_submit_order.ts";
+export { handlePfSubmitSell } from "./pf_client_submit_sell.ts";
+export { handlePfRefreshBalance, handlePfSettleOpenOrders } from "./pf_client_balance.ts";
+export { handlePfGetOrders } from "./pf_client_get_orders.ts";
+export { handlePfGetOrder } from "./pf_client_get_order.ts";
+export { handlePfCheckBet, handlePfHouseRedeemResolved, handlePfRecoverStuckOrders } from "./pf_client_compatibility.ts";
+export { parseEsportJsonField } from "./pf_request_fields.ts";
 
 export { settleResolvedPfOrdersForPlayer };
 
@@ -52,112 +67,17 @@ export { settleResolvedPfOrdersForPlayer };
  * esport form-urlencoded 会把嵌套对象 JSON.stringify 成字符串（见 toEsportPostBody）。
  * 与 PM parseBodyField 同语义：字符串则 parse，已是对象则原样。
  */
-export function parseEsportJsonField(raw) {
-  if (raw == null || raw === "")
-    return undefined;
-  if (typeof raw === "object")
-    return raw;
-  const text = String(raw).trim();
-  if (!text)
-    return undefined;
-  if (text.startsWith("{") || text.startsWith("[")) {
-    try {
-      return JSON.parse(text);
-    }
-    catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
 
-function requirePlayerId(body) {
-  const playerId = body?.playerId;
-  if (playerId == null || String(playerId).trim() === "")
-    return { ok: false, msg: "playerId 必填" };
-  return { ok: true, playerId };
-}
 
-async function assertPfPlayer(body, userId) {
-  if (!userId)
-    return { ok: false, msg: "请先登录" };
 
-  const pid = requirePlayerId(body);
-  if (!pid.ok)
-    return pid;
 
-  const owned = await assertPlayerOwnedByUser(pid.playerId, userId);
-  if (!owned.ok)
-    return owned;
 
-  if (!isPredictFunPlayerRow(owned.player))
-    return { ok: false, msg: `playerId ${pid.playerId} 不是 PredictFun 账号` };
-
-  return { ok: true, playerId: pid.playerId, player: owned.player };
-}
 
 /**
  * 单笔对齐：closing 则 resume 关卖；否则 jwt? REST Get-by-hash :（仅历史 house 行）house 查。
  * @returns {{ venueOrder: object, refunded: boolean, settlement: string, found: boolean }}
  */
-async function alignPfOrderWithOfficial(playerId, userId, rdsRow, jwt) {
-  const orderKey = rdsOrderKey(rdsRow) || rdsPfHash(rdsRow);
 
-  // 卖出确认中：与旧 house resume_closing 同语义，只是 JWT 换成用户的
-  if (isPfSellClosing(rdsRow)) {
-    if (!jwt) {
-      return {
-        venueOrder: mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)),
-        refunded: false,
-        settlement: "timeout",
-        found: false,
-      };
-    }
-    try {
-      await executePfUserSignedSell({
-        playerId,
-        userId,
-        buyOrderId: orderKey,
-        jwt,
-      });
-      const refreshed = await loadPfOrdersStrict(playerId, userId);
-      const closed = findPfOrderInList(refreshed, orderKey) ?? rdsRow;
-      return {
-        venueOrder: mapPredictOrderToVenueOrder(null, rdsToMapInput(closed)),
-        refunded: false,
-        settlement: "filled",
-        found: true,
-      };
-    }
-    catch (err) {
-      console.warn("[Pf] sell closing resume", orderKey, err);
-      return {
-        venueOrder: mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)),
-        refunded: false,
-        settlement: "timeout",
-        found: false,
-      };
-    }
-  }
-
-  const official = await lookupOfficialOrder(rdsRow, orderKey, { jwt });
-  if (!official) {
-    return {
-      venueOrder: mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)),
-      refunded: false,
-      settlement: "timeout",
-      found: false,
-    };
-  }
-
-  const synced = await syncOfficialOrderToRds(playerId, userId, rdsRow, official);
-  return {
-    venueOrder: synced.venueOrder,
-    refunded: synced.refunded,
-    settlement: synced.settlement,
-    found: true,
-  };
-}
 
 /**
  * Pf_RefreshBalance — 用户刷新余额的主路径：
@@ -166,363 +86,39 @@ async function alignPfOrderWithOfficial(playerId, userId, rdsRow, jwt) {
  * 3) 回 balance（+ 战绩统计）
  * 不依赖管理端拉单，也不做 VPS 后台定时扫。
  */
-export async function handlePfRefreshBalance(body, userId) {
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
-  try {
-    // 结算不强制 house；卡住卖单补偿依赖 house，会员下线后跳过
-    try {
-      await settleResolvedPfOrdersForPlayer(gate.playerId, userId);
-    }
-    catch (err) {
-      console.warn("[Pf_RefreshBalance] settle skipped", err);
-    }
-    const owned = await assertPlayerOwnedByUser(gate.playerId, userId);
-    const player = owned.ok ? owned.player : gate.player;
-    const balance = await resolvePfBalance(player, userId, gate.playerId);
-    // 禁止绝对值 SET：仅同步 KV/统计，避免与并发 debit 竞态把余额写回去
-    return await publishPfBalanceKnown(gate.playerId, userId, balance);
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}
+
 
 /** Pf_CheckBet — 预检已迁浏览器（checkPredictFunUserBuy）；保留 stub 提示 */
-export async function handlePfCheckBet(_body, _userId) {
-  return {
-    ok: false,
-    msg: "PredictFun 预检已改在浏览器执行；请升级客户端后重试",
-  };
-}
+
 
 /**
  * Pf_SubmitOrder — 浏览器已签 MARKET FOK 中继。
  * body.mode === "userSigned"：jwt + createOrderBody → POST /v1/orders；不代签、不扣 total_balance。
  * 其它 mode：会员中转已下线。
  */
-export async function handlePfSubmitOrder(body, userId) {
-  const mode = String(body?.mode ?? "").trim();
-  if (mode !== "userSigned")
-    return { ok: false, msg: PF_MEMBERSHIP_REMOVED_MSG };
 
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
-
-  const jwt = String(body?.jwt ?? "").trim();
-  const createOrderBody = parseEsportJsonField(body?.createOrderBody);
-  if (!jwt)
-    return { ok: false, msg: "jwt 必填（用户 Predict Account 鉴权）" };
-  if (!createOrderBody || typeof createOrderBody !== "object")
-    return { ok: false, msg: "createOrderBody 必填（浏览器已签订单）" };
-
-  const marketId = String(body?.marketId ?? "").trim();
-  const tokenId = String(body?.tokenId ?? "").trim();
-  if (!marketId || !tokenId)
-    return { ok: false, msg: "marketId / tokenId 必填" };
-
-  try {
-    const predictAccount = await loadPfPlayerPredictAccount(gate.playerId);
-    const bound = assertSignedOrderMatchesPredictAccount(createOrderBody, predictAccount);
-    if (!bound.ok)
-      return bound;
-
-    const result = await predictFunPost("/v1/orders", createOrderBody, jwt);
-    if (!isPredictFunOrderAccepted(result)) {
-      const code = String(result?.data?.code ?? "").trim();
-      return {
-        ok: false,
-        msg: code
-          ? `Predict.fun 下单未受理（code: ${code}）`
-          : "Predict.fun 下单未受理",
-      };
-    }
-
-    const pfOrderHash = String(
-      body?.orderHash
-      ?? createOrderBody?.data?.order?.hash
-      ?? result?.data?.orderHash
-      ?? "",
-    ).trim();
-    const pfApiOrderId = String(result?.data?.orderId ?? "").trim();
-    const orderId = pfOrderHash || pfApiOrderId;
-    const bookOdds = Number(body?.bookOdds) || 0;
-    const bookPrice = Number(body?.bookPrice) || 0;
-    const apiBetMoney = Number(body?.apiBetMoney) || 0;
-    const makerUsdt = Number(body?.makerUsdt);
-    const stake = roundUsdt(
-      Number.isFinite(makerUsdt) && makerUsdt > 0 ? makerUsdt : apiBetMoney,
-    );
-    const labels = resolvePfOrderLabels({
-      marketId,
-      tokenId,
-      fromClient: {
-        match: body?.match,
-        bet: body?.bet,
-        item: body?.item,
-      },
-    });
-    const pendingRow = {
-      orderId,
-      provider: "PredictFun",
-      match: labels.match,
-      bet: labels.bet,
-      item: labels.item,
-      odds: bookOdds,
-      betMoney: stake,
-      money: 0,
-      status: "Pending",
-      createAt: Date.now(),
-      pfMarketId: marketId,
-      pfTokenId: tokenId,
-      pfBookPrice: bookPrice > 0 ? bookPrice : undefined,
-      pfNotionalUsdt: stake,
-      pfOrderHash,
-      pfApiOrderId,
-      pfSide: "buy",
-      pfSellState: "open",
-      pfFeeRateBps: Number(body?.feeRateBps) >= 0 ? Number(body.feeRateBps) : undefined,
-      pfUserSigned: true,
-    };
-    const saved = await upsertPfServerOrder(gate.playerId, [pendingRow], userId);
-    if (!saved) {
-      return {
-        ok: false,
-        msg: `官网已受理但落库失败，请用 GetOrder 补齐（orderHash=${pfOrderHash || orderId}）`,
-        info: { orderId, pfOrderHash, pfApiOrderId, pending: true },
-      };
-    }
-
-    return {
-      ok: true,
-      info: {
-        orderId,
-        code: result?.data?.code ?? "accepted",
-        bookPrice,
-        bookOdds,
-        playerId: gate.playerId,
-        pending: true,
-      },
-    };
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}
 
 /** Pf_SettleOpenOrders — 主动结算已 RESOLVED 市场的未结单 */
-export async function handlePfSettleOpenOrders(body, userId) {
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
-  try {
-    const stats = await settleResolvedPfOrdersForPlayer(gate.playerId, userId);
-    const owned = await assertPlayerOwnedByUser(gate.playerId, userId);
-    const player = owned.ok ? owned.player : gate.player;
-    const balance = await resolvePfBalance(player, userId, gate.playerId);
-    const published = await publishPfBalanceKnown(gate.playerId, userId, balance);
-    return {
-      ok: true,
-      info: {
-        ...stats,
-        balance: published.ok ? published.info.balance : balance,
-        totalProfit: published.ok ? published.info.totalProfit : undefined,
-        unsettle: published.ok ? published.info.unsettle : undefined,
-        playerId: gate.playerId,
-      },
-    };
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}
+
 
 /** Pf_GetOrder — 对齐本人 RDS 订单后返回 changmen 处理结果（不含官网原文） */
-export async function handlePfGetOrder(body, userId) {
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
 
-  const orderId = String(body?.orderId ?? body?.hash ?? "").trim();
-  if (!orderId)
-    return { ok: false, msg: "orderId 必填" };
-
-  try {
-    try {
-      await retryPendingPfLedgerCredits(gate.playerId, userId);
-    }
-    catch (err) {
-      console.warn("[Pf_GetOrder] pending credit retry skipped", err);
-    }
-
-    const list = await loadPfOrdersStrict(gate.playerId, userId);
-    const rdsRow = findPfOrderInList(list, orderId);
-    if (!rdsRow)
-      return { ok: false, msg: "订单不存在或不属于当前账号" };
-
-    const aligned = await alignPfOrderWithOfficial(
-      gate.playerId,
-      userId,
-      rdsRow,
-      String(body?.jwt ?? "").trim(),
-    );
-
-    return {
-      ok: true,
-      info: toUserPfGetOrderInfo({
-        orderId: aligned.venueOrder.orderId || orderId,
-        found: aligned.found,
-        settlement: aligned.settlement,
-        order: aligned.venueOrder,
-        refunded: aligned.refunded,
-      }),
-    };
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}
 
 /**
  * Pf_GetOrders — 对本玩家 RDS 订单逐条按 hash 对齐官方状态
  * 官方列表 filter 仅 OPEN/FILLED，故未结单须逐条 Get-by-hash。
  */
-export async function handlePfGetOrders(body, userId) {
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
 
-  const jwt = String(body?.jwt ?? "").trim();
-
-  try {
-    const list = await loadPfOrdersStrict(gate.playerId, userId);
-    const orders = [];
-    let refundedCount = 0;
-
-    for (const rdsRow of list) {
-      const hash = rdsPfHash(rdsRow);
-      if (!hash) {
-        orders.push(mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)));
-        continue;
-      }
-
-      const st = String(rdsOrderStatus(rdsRow)).toLowerCase();
-      if (st === "win" || st === "lose" || st === "reject" || st === "return") {
-        orders.push(mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)));
-        continue;
-      }
-
-      try {
-        const aligned = await alignPfOrderWithOfficial(gate.playerId, userId, rdsRow, jwt);
-        if (aligned.refunded)
-          refundedCount += 1;
-        orders.push(aligned.venueOrder);
-      }
-      catch (err) {
-        console.warn("[Pf_GetOrders] hash lookup failed", hash, err);
-        orders.push(mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)));
-      }
-    }
-
-    orders.sort((a, b) => (Number(b.createAt) || 0) - (Number(a.createAt) || 0));
-
-    let settleStats = { settled: 0, wins: 0, losses: 0 };
-    try {
-      settleStats = await settleResolvedPfOrdersForPlayer(gate.playerId, userId);
-      if (settleStats.settled > 0) {
-        const refreshed = await loadPfOrdersStrict(gate.playerId, userId);
-        orders.length = 0;
-        for (const rdsRow of refreshed) {
-          orders.push(mapPredictOrderToVenueOrder(null, rdsToMapInput(rdsRow)));
-        }
-        orders.sort((a, b) => (Number(b.createAt) || 0) - (Number(a.createAt) || 0));
-      }
-    }
-    catch (err) {
-      console.warn("[Pf_GetOrders] settle skipped", err);
-    }
-
-    return {
-      ok: true,
-      info: {
-        orders: toUserPfVenueOrders(orders),
-        refundedCount,
-        settledCount: settleStats.settled,
-        playerId: gate.playerId,
-      },
-    };
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}
 
 /**
  * Pf_SubmitSell — 浏览器已签 MARKET FOK 卖出中继。
  * body.mode === "userSigned"：jwt + createOrderBody（或 resume_closing 仅 jwt）。
  */
-export async function handlePfSubmitSell(body, userId) {
-  const mode = String(body?.mode ?? "").trim();
-  if (mode !== "userSigned")
-    return { ok: false, msg: PF_MEMBERSHIP_REMOVED_MSG };
 
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
 
-  const buyOrderId = String(body?.buyOrderId ?? "").trim();
-  if (!buyOrderId)
-    return { ok: false, msg: "buyOrderId 必填" };
 
-  try {
-    const info = await executePfUserSignedSell({
-      playerId: gate.playerId,
-      userId,
-      buyOrderId,
-      jwt: String(body?.jwt ?? "").trim(),
-      createOrderBody: parseEsportJsonField(body?.createOrderBody),
-      orderHash: body?.orderHash,
-      bookPrice: body?.bookPrice,
-      bookOdds: body?.bookOdds,
-      proceedsUsdt: body?.proceedsUsdt,
-    });
-    return { ok: true, info };
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-export async function handlePfHouseRedeemResolved(_body, _userId) {
-  return { ok: false, msg: PF_MEMBERSHIP_REMOVED_MSG };
-}
 
 /**
  * Pf_RecoverStuckOrders — 列出或补偿 pending_credit / closing
  * body: { playerId, dryRun?: boolean }
  */
-export async function handlePfRecoverStuckOrders(body, userId) {
-  const dryRun = Boolean(body?.dryRun);
-  const gate = await assertPfPlayer(body, userId);
-  if (!gate.ok)
-    return gate;
-  try {
-    if (dryRun) {
-      const listed = await listPfStuckOrdersForPlayer(gate.playerId, userId);
-      return {
-        ok: true,
-        info: {
-          dryRun: true,
-          playerId: gate.playerId,
-          ...listed,
-        },
-      };
-    }
-    return { ok: false, msg: PF_MEMBERSHIP_REMOVED_MSG };
-  }
-  catch (err) {
-    return { ok: false, msg: err instanceof Error ? err.message : String(err) };
-  }
-}

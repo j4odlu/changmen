@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { clusterByGbThenName } from "../compose/cluster/merge_clusters.js";
+import { clusterByGbThenName } from "../compose/cluster/merge_clusters.ts";
 import {
   GB_BAR,
   GB_FOO,

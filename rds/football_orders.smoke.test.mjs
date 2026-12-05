@@ -15,7 +15,7 @@ const serviceSrc = readFileSync(
   "utf8",
 ).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const routesSrc = readFileSync(
-  join(__dirname, "../server/backend/core/esport-api/football_order_routes.js"),
+  join(__dirname, "../server/backend/core/esport-api/football_order_dispatch.ts"),
   "utf8",
 ).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 const accountRoutes = readFileSync(
@@ -32,7 +32,7 @@ const monthReport = readFileSync(
   "utf8",
 );
 const esportReport = readFileSync(
-  join(__dirname, "../server/backend/core/account/report_service.js"),
+  join(__dirname, "../server/backend/core/account/monthly_report.ts"),
   "utf8",
 );
 const webStore = readFileSync(

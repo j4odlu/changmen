@@ -3,9 +3,9 @@ import { describe, it } from "vitest";
 import {
   runEndPass,
   runMatchPass,
-} from "../compose/pipeline.js";
-import { matchingPlatformSources } from "../lib/match_lifecycle.js";
-import { ALL_SOURCES_GONE_MS } from "../compose/shape/ended_filter.js";
+} from "../compose/pipeline.ts";
+import { matchingPlatformSources } from "../lib/match_lifecycle.ts";
+import { ALL_SOURCES_GONE_MS } from "../compose/shape/ended_filter.ts";
 
 describe("M2 runMatchPass / runEndPass", () => {
   it("ended sources leave matching candidates while their links remain intact", () => {

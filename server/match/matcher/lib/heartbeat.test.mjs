@@ -11,7 +11,7 @@ import {
   readMatcherHeartbeat,
   sanitizeMatcherHeartbeat,
   writeMatcherHeartbeat,
-} from "./heartbeat.js";
+} from "./heartbeat.ts";
 
 afterEach(() => {
   clearMatcherHeartbeat();

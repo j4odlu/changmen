@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { clusterByGbThenName } from "../compose/cluster/merge_clusters.js";
-import { resolveIdsDryRun } from "../compose/ids/resolve_ids.js";
+import { clusterByGbThenName } from "../compose/cluster/merge_clusters.ts";
+import { resolveIdsDryRun } from "../compose/ids/resolve_ids.ts";
 import { installPlugin, pmOb, pmRay } from "./fixtures.mjs";
 
 describe("MergeKey uniqueness across time buckets", () => {

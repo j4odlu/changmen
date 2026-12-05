@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { setTeamPlugin } from "@changmen/match-identity/teams/team_key.js";
-import { clusterByGbThenName } from "../compose/cluster/merge_clusters.js";
+import { clusterByGbThenName } from "../compose/cluster/merge_clusters.ts";
 import {
   GB_K27,
   GB_NIP,

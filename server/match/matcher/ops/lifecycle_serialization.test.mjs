@@ -1,12 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), end: vi.fn(), restore: vi.fn(), merge: vi.fn() }));
 vi.mock("@changmen/db", () => ({ fetchClientMatchRow: mocks.fetch, forceEndClientMatch: mocks.end, clearClientMatchEndedAt: mocks.restore }));
-vi.mock("./match_merge_once.js", () => ({ matchMergeOnce: mocks.merge }));
-vi.mock("./rds_snapshot_cache.js", () => ({ invalidateMatcherRdsSnapshot: vi.fn() }));
-vi.mock("../runtime_ports.js", () => ({ removeClientMatchFromMemory: vi.fn() }));
-import { withMatcherWriteLock } from "../lib/write_guard.js";
-import { forceEndClientMatch } from "./delete_client_match.js";
-import { restoreClientMatch } from "./restore_client_match.js";
+vi.mock("./match_merge_once.ts", () => ({ matchMergeOnce: mocks.merge }));
+vi.mock("./rds_snapshot_cache.ts", () => ({ invalidateMatcherRdsSnapshot: vi.fn() }));
+vi.mock("../runtime_ports.ts", () => ({ removeClientMatchFromMemory: vi.fn() }));
+import { withMatcherWriteLock } from "../lib/write_guard.ts";
+import { forceEndClientMatch } from "./delete_client_match.ts";
+import { restoreClientMatch } from "./restore_client_match.ts";
 
 function deferred() {
   let resolve;

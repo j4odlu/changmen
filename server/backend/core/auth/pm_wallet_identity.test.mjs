@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), accounts: vi.fn(), json: vi.fn() }));
 vi.mock("./http_identity.js", () => ({ requireHttpUser: mocks.auth }));
 vi.mock("../db/store.js", () => ({ loadAccountsForUserStrict: mocks.accounts }));
-vi.mock("../http/body.js", () => ({ jsonResponse: mocks.json }));
+vi.mock("../http/body.ts", () => ({ jsonResponse: mocks.json }));
 vi.mock("@changmen/db", () => ({ authGetUserStatus: vi.fn() }));
 import { tryPmWalletIdentity } from "./pm_wallet_identity.js";
 const res = { setHeader: vi.fn() };

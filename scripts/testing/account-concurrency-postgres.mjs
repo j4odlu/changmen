@@ -48,7 +48,7 @@ await withTemporaryPostgres(async () => {
       };
       try {
         await db.updatePlayerBalanceRow(one, 10, owner);
-        const older = account.syncAccountRowInKv(one, { balance: 10, currency: "CNY", totalProfit: 10 }, owner);
+        const older = api.updateAccountForUser(owner, one, { balance: 10, currency: "CNY", totalProfit: 10 }, { preserveBalance: true });
         await bounded(entered.promise);
         assert.equal((await account.handleUpdateBalance({ playerId: one, balance: 20 }, owner)).ok, true);
         release.resolve(); const synced = await older;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { shouldAllowEmptyWrite } from "../compose/compose_once.js";
+import { shouldAllowEmptyWrite } from "../compose/compose_once.ts";
 
 describe("shouldAllowEmptyWrite", () => {
   it("allows a targeted end while unrelated active gaps remain unchanged", () => {

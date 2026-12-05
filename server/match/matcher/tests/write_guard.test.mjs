@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, it } from "vitest";
 import {
   isPidAlive,
   HEARTBEAT_PATH as MATCHER_HB,
-} from "../lib/heartbeat.js";
-import { COMPOSER_HEARTBEAT_PATH } from "../lib/heartbeat.js";
-import { assertComposerMayWrite } from "../lib/write_guard.js";
+} from "../lib/heartbeat.ts";
+import { COMPOSER_HEARTBEAT_PATH } from "../lib/heartbeat.ts";
+import { assertComposerMayWrite } from "../lib/write_guard.ts";
 
 /** 找一个仍存活且 ≠ 本进程的 pid（sanitize 会清掉已死 pid） */
 function resolveLiveOtherPid() {

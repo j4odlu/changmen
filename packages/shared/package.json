@@ -3,6 +3,9 @@
   "type": "module",
   "version": "1.0.0",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
   "description": "changmen 跨进程共享模块（catalog、odds、time 等；数据层见 @changmen/db）",
   "exports": {
     "./catalog/venue_manifest.json": "./catalog/venue_manifest.json",

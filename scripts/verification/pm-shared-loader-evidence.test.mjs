@@ -99,10 +99,21 @@ it("binds pg module/search selection without treating unrelated DB business func
   expect(sharedLoaderSourceSignature(file, text.replace('"pg", { paths:', '"other-db", { paths:'), "pg-loader")).not.toBe(signature);
   expect(sharedLoaderSourceSignature(file, text.replace('"apps", "backend"', '"other", "backend"'), "pg-loader")).not.toBe(signature);
 });
+it("retains the reviewed PG loader signature across type erasure and rejects native runtime changes", () => {
+  const file = "rds/database_connection_resolution.ts", text = source(file);
+  const contract = policy.sourceContracts.find(row => row.file === file);
+  expect(contract).toBeDefined();
+  const signature = sharedLoaderSourceSignature(file, text, "pg-loader");
+  expect(signature).toBe(contract.signature);
+  expect(sharedLoaderSourceSignature(file, text.replace("ProbeDriver", "RenamedProbeDriver"), "pg-loader")).toBe(signature);
+  expect(sharedLoaderSourceSignature(file, text.replace('"pg", { paths:', '"other-db", { paths:'), "pg-loader")).not.toBe(signature);
+  expect(sharedLoaderSourceSignature(file, text.replace('"apps", "backend"', '"other", "backend"'), "pg-loader")).not.toBe(signature);
+});
 for (const [file, change] of [
   ["server/venues/loader/adapter_paths.mjs", text => `${text}\nvoid 0;`],
   ["server/venues/registry/paths.js", text => `${text}\nvoid 0;`],
   ["rds/pg_pool.js", text => text.replace('"pg", { paths:', '"other-db", { paths:')],
+  ["rds/database_connection_resolution.ts", text => text.replace('"pg", { paths:', '"other-db", { paths:')],
 ]) it(`invalidates classifications when the reviewed rules change in ${file}`, () => {
   const result = inspect(sites, { readSource: name => name === file ? change(source(name)) : source(name) });
   expect(result.violations.some(row => row.file === file && row.rule === "pm-shared-loader")).toBe(true);

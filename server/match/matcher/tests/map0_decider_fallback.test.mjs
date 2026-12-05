@@ -3,10 +3,10 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { checkHomeSlotConsistency, checkReverseSubsetOfSources } from "../compose/invariants.js";
-import { applyLiveShape } from "../compose/shape/live_shape.js";
-import { projectClientMatchSides } from "../compose/sides/project_sources.js";
-import { resolveMatchStructure } from "../compose/structure/resolve_structure.js";
+import { checkHomeSlotConsistency, checkReverseSubsetOfSources } from "../compose/invariants.ts";
+import { applyLiveShape } from "../compose/shape/live_shape.ts";
+import { projectClientMatchSides } from "../compose/sides/project_sources.ts";
+import { resolveMatchStructure } from "../compose/structure/resolve_structure.ts";
 import {
   GB_K27,
   GB_NIP,

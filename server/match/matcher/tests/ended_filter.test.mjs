@@ -5,8 +5,8 @@ import {
   isClientMatchEnded,
   buildEndedPmSportByPolymarketLink,
   buildEndedSourceTombstones,
-} from "../compose/shape/ended_filter.js";
-import { filterMultiPlatform } from "../compose/shape/live_shape.js";
+} from "../compose/shape/ended_filter.ts";
+import { filterMultiPlatform } from "../compose/shape/live_shape.ts";
 
 describe("ended_filter + multi platform", () => {
   it("drops ended when all sources gone after start", () => {

@@ -8,7 +8,7 @@ vi.mock("@changmen/storage/json_file_store", () => ({
 }));
 vi.mock("@changmen/storage/platform_storage", () => ({ ensureStorageSeed: vi.fn(), getPlatform: vi.fn(), setPlatform: vi.fn() }));
 vi.mock("../db/store.js", () => ({ loadClientMatchesFromDb: async () => h.rows }));
-vi.mock("./runtime.js", () => ({ installBackendMatcherRuntime: vi.fn() }));
+vi.mock("./runtime.ts", () => ({ installBackendMatcherRuntime: vi.fn() }));
 vi.mock("../shared/adapter_paths.js", () => ({ adapterRequire: () => ({ isVpsOwnedPlatformCollect: provider => provider === "Polymarket" }) }));
 vi.mock("../esport-api/default_odds.js", () => ({ createDefaultOddsApi: () => ({ recordFromMatchList: h.record }) }));
 vi.mock("../esport-api/pm_prematch.js", () => ({ attachPmPrematchPrices: h.prices }));

@@ -6,12 +6,12 @@
       "outputs": ["dist/**"]
     },
     "@changmen/web#build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^typecheck", "^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/client/listener/module/**", "$TURBO_ROOT$/client/listener/build/*", "$TURBO_ROOT$/client/listener/tests/**"],
       "outputs": ["dist/**"]
     },
     "@changmen/web#test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^typecheck", "^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/testing/offline-env.mjs", "$TURBO_ROOT$/client/listener/module/**", "$TURBO_ROOT$/client/listener/build/*", "$TURBO_ROOT$/client/listener/tests/**", "!**/*.md", "!**/docs/**"]
     },
     "dev": {
@@ -19,7 +19,7 @@
       "persistent": true
     },
     "test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^typecheck", "^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/testing/offline-env.mjs", "!**/*.md", "!**/docs/**"]
     },
     "@changmen/matcher#test": {
@@ -30,7 +30,7 @@
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!**/docs/**"]
     },
     "typecheck": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^typecheck", "^build"],
       "inputs": ["$TURBO_DEFAULT$", "!**/*.md", "!**/docs/**"]
     }
   }

@@ -5,6 +5,7 @@
   "private": true,
   "description": "changmen 客户端共享层：领域模型、DTO、HTTP 工具（web 与 venue-adapter 共用）",
   "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
     "sync:exports": "node scripts/sync-package-exports.mjs",
     "check:exports": "node scripts/sync-package-exports.mjs --check",
     "check:internal-imports": "node scripts/relativize-internal-imports.mjs --check",

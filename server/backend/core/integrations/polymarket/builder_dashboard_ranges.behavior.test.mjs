@@ -1,0 +1,30 @@
+import {afterEach,beforeEach,expect,test,vi} from 'vitest';
+import {parseRange,utcDayRange,utcWeekRange,utcMonthRange} from './builder_dashboard_ranges.ts';
+
+const now=Date.parse('2026-11-23T18:45:30.500Z');
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(now);});
+afterEach(()=>vi.useRealTimers());
+
+test('UTC day preserves full metadata and a half-open midnight interval',()=>expect(utcDayRange('2026-09-12')).toEqual({startMs:Date.UTC(2026,8,12),endMs:Date.UTC(2026,8,13),kind:'utcDay',timezone:'utc',dateKey:'2026-09-12',label:'UTC日 2026-09-12（00:00Z–次日00:00Z）'}));
+test.each([undefined,null,'','invalid','1969-12-31','2026-13-01','2026-00-01','2026-01-00','2026-01-32'])('invalid day %s retains UTC-today fallback',value=>expect(utcDayRange(value).dateKey).toBe('2026-11-23'));
+test.each([['2026-02-31','2026-03-03'],['2024-02-29','2024-02-29'],['2026-09-12-extra','2026-09-12'],[' 2026-09-12 ','2026-09-12'],['2026-09-12T00:00Z','2026-11-23'],['2026.9-9.8-12.9','2026-09-12']])('day %s keeps original acceptance and Date normalization', (value,dateKey)=>expect(utcDayRange(value).dateKey).toBe(dateKey));
+test('finite out-of-Date-range year still returns NaN metadata without new validation',()=>{const result=utcDayRange('1000000-01-01');expect(result.startMs).toBeNaN();expect(result.endMs).toBeNaN();expect(result.dateKey).toBe('NaN-NaN-NaN');});
+test.each([['2026-09-06','2026-09-06','2026-09-12'],['2026-09-12','2026-09-06','2026-09-12'],['2026-09-13','2026-09-13','2026-09-19'],['2026-01-01','2025-12-28','2026-01-03']])('week %s remains Sunday through Saturday', (value,start,end)=>{const result=utcWeekRange(value);expect(result.weekStartKey).toBe(start);expect(result.weekEndKey).toBe(end);expect(result.endMs-result.startMs).toBe(7*86400000);expect(result.label).toBe('UTC周 '+start+'–'+end+'（周日00:00Z–周六23:59Z）');});
+test('week invalid anchor falls back to UTC today',()=>{const result=utcWeekRange('bad');expect(result.dateKey).toBe('2026-11-23');expect(result.weekStartKey).toBe('2026-11-22');});
+test.each([['2026-09','2026-09',30],['2024-02','2024-02',29],['2026-02','2026-02',28],['2026-12','2026-12',31],['bad-02','2026-02',28],['2025-99','2025-11',30],['2026-09-ignored','2026-09',30],[undefined,'2026-11',30]])('month %s retains independent year/month fallback', (value,key,days)=>{const result=utcMonthRange(value);expect(result.monthKey).toBe(key);expect(result.endMs-result.startMs).toBe(days*86400000);expect(result.kind).toBe('utcMonth');expect(result.timezone).toBe('utc');expect(result.label).toBe('UTC月 '+key+'（1日00:00Z–次月1日00:00Z）');});
+test('month fractions retain key spelling and original Date truncation',()=>{const result=utcMonthRange('2026.5-9.5');expect(result.monthKey).toBe('2026.5-9.5');expect(result.startMs).toBe(Date.UTC(2026,8,1));expect(result.endMs).toBe(Date.UTC(2026,9,1));});
+test.each([true,1,'1','true','yes'])('all flag %s precedes custom and period fields',all=>expect(parseRange({all,startMs:1,endMs:2,period:'utcweek',date:'2026-09-12'})).toEqual({startMs:0,endMs:now+86400000,kind:'all',timezone:null,label:'全部时段'}));
+test.each([false,0,'0','false','TRUE',' yes ','',null])('all flag %s retains exact matching',all=>expect(parseRange({all,date:'2026-09-12'}).kind).toBe('utcDay'));
+test.each([{period:'all'},{range:'all'}])('existing all alias %j precedes custom',body=>expect(parseRange({...body,startMs:1,endMs:2}).kind).toBe('all'));
+test('all alias is not newly trimmed or lowercased',()=>expect(parseRange({period:' ALL ',date:'2026-09-12'}).kind).toBe('utcDay'));
+test('custom preserves Number conversion, reverse order and metadata',()=>expect(parseRange({startMs:'100',endMs:'-5',period:'utcmonth'})).toEqual({startMs:100,endMs:-5,kind:'custom',timezone:null,label:'自定义区间'}));
+test('numeric zero custom start still falls back while string zero stays custom',()=>{expect(parseRange({startMs:0,endMs:100}).kind).toBe('utcDay');expect(parseRange({startMs:'0',endMs:'100'}).startMs).toBe(0);expect(parseRange({startMs:'0',endMs:'100'}).kind).toBe('custom');});
+test('custom invalid and infinite values are not newly clamped',()=>{const result=parseRange({startMs:'bad',endMs:Infinity});expect(result.kind).toBe('custom');expect(result.startMs).toBeNaN();expect(result.endMs).toBe(Infinity);});
+test.each(['utcday','utc_day','utc-day',' UTC_DAY '])('day period %s keeps existing aliases',period=>expect(parseRange({period,date:'2026-09-12'}).dateKey).toBe('2026-09-12'));
+test.each(['utcweek','utc_week','utc-week',' UTC_WEEK '])('week period %s keeps existing aliases',period=>expect(parseRange({period,date:'2026-09-12'}).weekStartKey).toBe('2026-09-06'));
+test.each(['utcmonth','utc_month','utc-month','month',' UTC_MONTH '])('month period %s keeps existing aliases',period=>expect(parseRange({period,month:'2026-09'}).monthKey).toBe('2026-09'));
+test('range alias is used only when period is falsey',()=>{expect(parseRange({range:'utcweek',date:'2026-09-12'}).kind).toBe('utcWeek');expect(parseRange({period:'unknown',range:'utcweek',date:'2026-09-12'}).kind).toBe('utcDay');});
+test('truthy month selects month except when day or week matched first',()=>{expect(parseRange({month:'2026-09'}).kind).toBe('utcMonth');expect(parseRange({period:'utcweek',month:'2026-09',date:'2026-09-12'}).kind).toBe('utcWeek');expect(parseRange({period:'utcday',month:'2026-09',date:'2026-09-12'}).kind).toBe('utcDay');});
+test('default range is UTC today with no added fields',()=>expect(parseRange()).toEqual(utcDayRange()));
+test('input objects remain unchanged',()=>{const body=Object.freeze({period:'utcmonth',month:'2026-09'});expect(parseRange(body).monthKey).toBe('2026-09');expect(body.period).toBe('utcmonth');});
+test('null request and getter failures retain original errors',()=>{expect(()=>parseRange(null)).toThrow(TypeError);const error=Error('synthetic getter');expect(()=>parseRange({get all(){throw error;}})).toThrow(error);});

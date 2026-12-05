@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { withTemporaryPostgres } from "./temporary-postgres.mjs";
+import { Currency, getExchange } from "@changmen/shared/currency";
 
 await withTemporaryPostgres(async ({ port }) => {
   const db = await import("@changmen/db");
@@ -15,6 +16,12 @@ await withTemporaryPostgres(async ({ port }) => {
   const condition = "0x" + "a".repeat(64);
   const receipt = price => ({ conditionId: condition, assetId: "102", price, source: price === 0.5 ? "resolution" : "clob" });
   const checks = [];
+  const fx = getExchange(Currency.USDT);
+  const fokStakeCny = 40 * fx;
+  const legacyGtcStakeCny = 71.55265000000001;
+  const expectedFokProfit = Math.round((50 * fx - fokStakeCny) * 10000) / 10000;
+  // The legacy stake stays fixed; its final cash payout uses the current configured FX.
+  const expectedGtcProfit = Math.round((18.66 * 0.5 * fx - legacyGtcStakeCny) * 10000) / 10000;
   try {
     await pool.query(`CREATE TABLE orders (
       id bigserial PRIMARY KEY, user_id uuid, player_id bigint, order_id text, link bigint,
@@ -39,14 +46,14 @@ await withTemporaryPostgres(async ({ port }) => {
     for (const [id,at,status,raw] of fixtures) {
       await pool.query(`INSERT INTO orders(user_id,player_id,order_id,link,provider,match,bet,item,odds,bet_money,money,status,create_at,raw)
         VALUES($1,292,$2,1,'Polymarket','Home vs Away','Map 2','Away',2,$3,$4,$5,$6,$7)`,
-      [owner,id,id === "old-gtc" ? 71.55265000000001 : 268,id === "old-gtc" ? 53.4693 : -268,status,at,raw]);
+      [owner,id,id === "old-gtc" ? legacyGtcStakeCny : fokStakeCny,id === "old-gtc" ? 53.4693 : -fokStakeCny,status,at,raw]);
     }
     const loaded = await db.fetchOrdersByPlayerStrict(292, owner, { sinceCreateAt:10000 });
     assert.deepEqual(loaded.map(r=>r.order_id).sort(),["old-fok","old-gtc","wrong-asset","wrong-price","open","recent","flat-unverified"].sort());
     checks.push("old settled rows without valid bound evidence remain eligible beyond the recent trade window");
     for (const id of ["old-fok","old-gtc"]) {
       const original = loaded.find(r=>r.order_id===id);
-      const money = id === "old-gtc" ? -9.04165 : 67;
+      const money = id === "old-gtc" ? expectedGtcProfit : expectedFokProfit;
       const incoming = { ...original.raw,provider:"Polymarket",orderId:id,betMoney:original.bet_money,money,
         status:money>0?"win":"lose",pmMatchResult:"equal_split",pmSettlement:receipt(0.5),pmSellState:"settled" };
       const result = mergeOrderLogicalSave(original,original.raw,incoming,"changmen");
@@ -54,7 +61,7 @@ await withTemporaryPostgres(async ({ port }) => {
       assert.equal(await (id === "old-gtc" ? upsertPmGtcOrders([row]) : db.upsertOrders([row])),true);
       const saved = (await pool.query("SELECT * FROM orders WHERE order_id=$1",[id])).rows[0];
       assert.equal(saved.status,id === "old-gtc" ? "Lose" : "Win");
-      assert.equal(saved.money,id === "old-gtc" ? -9.0417 : 67);
+      assert.equal(saved.money,id === "old-gtc" ? expectedGtcProfit : expectedFokProfit);
       assert.equal(saved.raw.pmMatchResult,"equal_split");
       assert.equal(saved.raw.pmSellState,"settled");
       assert.deepEqual(saved.raw.pmSettlement,receipt(0.5));

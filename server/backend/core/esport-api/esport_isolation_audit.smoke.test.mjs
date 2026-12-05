@@ -61,8 +61,13 @@ const marketsSlice = routerTs.slice(marketsCase, marketsCase + 120);
 assert.match(marketsSlice, /return ok\(\[\]\)/);
 assert.equal(/sport_ob_football_fetch/.test(marketsSlice), false, "GetFootballMatchMarkets must not fetch OB HTTP");
 
-const esportMonthReport = fs.readFileSync(
+const esportMonthReportEntry = fs.readFileSync(
   path.join(root, "server/backend/core/account/report_service.js"),
+  "utf8",
+);
+assert.match(esportMonthReportEntry, /export \* from ["']\.\/monthly_report\.ts["']/);
+const esportMonthReport = fs.readFileSync(
+  path.join(root, "server/backend/core/account/monthly_report.ts"),
   "utf8",
 );
 assert.match(esportMonthReport, /fetchOrdersForMonthAggregate/);

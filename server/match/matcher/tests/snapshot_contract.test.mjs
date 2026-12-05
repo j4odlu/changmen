@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { resolveOrientationLock } from "../compose/sides/orientation_lock.js";
-import { buildPmSportByClientId, isClientMatchEnded } from "../compose/shape/ended_filter.js";
+import { resolveOrientationLock } from "../compose/sides/orientation_lock.ts";
+import { buildPmSportByClientId, isClientMatchEnded } from "../compose/shape/ended_filter.ts";
 import {
   GB_K27,
   GB_NIP,

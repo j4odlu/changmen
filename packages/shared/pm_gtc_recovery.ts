@@ -1,5 +1,5 @@
 /** [changmen 扩展] 恢复聚合契约；执行与财务分区失败隔离，不参与场馆交易授权。 */
-import type { GtcExecution } from "./pm_gtc";
+import type { GtcExecution } from "./pm_gtc.ts";
 
 export const GTC_RECOVERY_KNOWN_LIMIT = 10000;
 export interface GtcRecoverRequest {

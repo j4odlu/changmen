@@ -34,7 +34,7 @@
       "signature": "29359a651a1f2f34889133d31b20a5c4a2d6f8bb45738ff8b6a694d822a8260f"
     },
     {
-      "file": "rds/resolve_database_url.js",
+      "file": "rds/database_connection_resolution.ts",
       "selector": "pg-loader",
       "signature": "eb09bfe07a2b536cae3e041209a2a095b06f7e7be4f8f2bb7aeb51f6fd8e5852"
     }
@@ -164,7 +164,7 @@
     },
     {
       "id": "shared-10",
-      "file": "rds/resolve_database_url.js",
+      "file": "rds/database_connection_resolution.ts",
       "kind": "require",
       "expression": "require.resolve(\"pg\", { paths: searchPaths })",
       "loaderSymbol": null,
@@ -180,7 +180,7 @@
     },
     {
       "id": "shared-11",
-      "file": "rds/resolve_database_url.js",
+      "file": "rds/database_connection_resolution.ts",
       "kind": "computed-loader",
       "expression": "\"pg\"",
       "loaderSymbol": null,

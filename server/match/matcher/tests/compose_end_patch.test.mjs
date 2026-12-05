@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { resolveComposeEndPatch } from "../compose/compose_once.js";
-import { ALL_SOURCES_GONE_MS } from "../compose/shape/ended_filter.js";
+import { resolveComposeEndPatch } from "../compose/compose_once.ts";
+import { ALL_SOURCES_GONE_MS } from "../compose/shape/ended_filter.ts";
 
 describe("M1 resolveComposeEndPatch", () => {
   it("ends a PM-confirmed active gap without changing its original platform links", () => {

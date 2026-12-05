@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { classifyClientMatchMergeMode } from "./merge_mode.js";
+import { classifyClientMatchMergeMode } from "./merge_mode.ts";
 
 describe("classifyClientMatchMergeMode", () => {
   it("classifies as id when teamMaps cover teams[] fallback ids", () => {

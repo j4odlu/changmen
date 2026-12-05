@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { clientMatchWriteRow, gbTeamIdForWrite } from "../compose/write_payload.js";
+import { clientMatchWriteRow, gbTeamIdForWrite } from "../compose/write_payload.ts";
 
 describe("gbTeamIdForWrite / production lock safety", () => {
   it("undefined without clear flag → null (SQL keeps old lock)", () => {

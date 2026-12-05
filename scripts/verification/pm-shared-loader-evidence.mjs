@@ -12,8 +12,16 @@ const readJson = file => JSON.parse(fs.readFileSync(file, "utf8"));
 
 /** Token contracts bind the reviewed interpretation; they do not replace any FOK source protection. */
 export function sharedLoaderSourceSignature(file, source, selector = "module") {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  let tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   if (tree.parseDiagnostics.length) throw Error(`Cannot inspect shared loader contract: ${file}`);
+  // Native TS PG loaders retain the reviewed runtime token contract after type erasure.
+  if (selector === "pg-loader" && file.endsWith(".ts")) {
+    const runtime = ts.transpileModule(source, { compilerOptions: {
+      target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true,
+    } }).outputText;
+    tree = ts.createSourceFile(file, runtime, ts.ScriptTarget.Latest, true);
+    if (tree.parseDiagnostics.length) throw Error(`Cannot inspect shared loader contract: ${file}`);
+  }
   let selected = [tree];
   if (selector === "pg-loader") {
     selected = tree.statements.filter(node => ts.isImportDeclaration(node)

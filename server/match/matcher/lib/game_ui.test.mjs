@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { resolveUiGame } from "./game_ui.js";
+import { resolveUiGame } from "./game_ui.ts";
 
 it("classifies RAY and PM basketball for matcher venue rows", () => {
   expect(resolveUiGame("RAY", 1072082)).toEqual({ code: "basketball", name: "篮球" });

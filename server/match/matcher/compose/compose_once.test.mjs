@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ snapshot: vi.fn() }));
-vi.mock("./io/snapshot.js", () => ({ loadSnapshot: mocks.snapshot, normalizeMatchesShape: value => value }));
-import { composeOnce } from "./compose_once.js";
+vi.mock("./io/snapshot.ts", () => ({ loadSnapshot: mocks.snapshot, normalizeMatchesShape: value => value }));
+import { composeOnce } from "./compose_once.ts";
 import { installPlugin, pmOb, pmRay } from "../tests/fixtures.mjs";
 
 it("dry-run reports a PM-confirmed end even when the match is absent from current clustering", async () => {

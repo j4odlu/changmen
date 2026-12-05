@@ -68,8 +68,8 @@ function ok<T>(info: T, msg = "ok"): ApiEnvelope<T> {
   return { success: 1, msg, info: info ?? null };
 }
 
-function fail(msg: string, info = null): ApiEnvelope {
-  return { success: 0, msg, info };
+function fail(msg: unknown, info = null): ApiEnvelope {
+  return { success: 0, msg, info } as ApiEnvelope;
 }
 
 export function isAccountClientAction(action: string): boolean {

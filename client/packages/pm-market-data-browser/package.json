@@ -2,6 +2,9 @@
   "name": "@changmen/pm-market-data-browser",
   "version": "0.1.0",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
   "type": "module",
   "description": "Browser-only passive PM order book; host-injected source and Worker ports",
   "changmen": {

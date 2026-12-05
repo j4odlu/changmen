@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { isComposerWriteEnabled } from "../lib/config.js";
-import { assertComposerMayWrite } from "../lib/write_guard.js";
-import { composeOnce } from "../compose/compose_once.js";
+import { isComposerWriteEnabled } from "../lib/config.ts";
+import { assertComposerMayWrite } from "../lib/write_guard.ts";
+import { composeOnce } from "../compose/compose_once.ts";
 /**
  * 独立 once：默认 dry-run。
  * --write 会被 write_guard 拒绝；应急须显式 MATCH_COMPOSER_FORCE_WRITE=1。
  */
-import "../lib/env_composer.js";
+import "../lib/env_composer.ts";
 
 const write = process.argv.includes("--write") || isComposerWriteEnabled();
 if (write) {

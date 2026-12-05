@@ -5,15 +5,15 @@ vi.mock("@changmen/db", () => ({
   formatArchiveCounts: () => "test",
   DEFAULT_CLIENT_MATCH_ARCHIVE_INTERVAL_MS: 3600000,
 }));
-vi.mock("../ops/match_merge_once.js", () => ({ ensureTeamPlugin: vi.fn(), matchMergeOnce: mocks.merge }));
-vi.mock("../lib/heartbeat.js", () => ({ writeMatcherHeartbeat: vi.fn() }));
-vi.mock("../lib/write_guard.js", async importOriginal => {
+vi.mock("../ops/match_merge_once.ts", () => ({ ensureTeamPlugin: vi.fn(), matchMergeOnce: mocks.merge }));
+vi.mock("../lib/heartbeat.ts", () => ({ writeMatcherHeartbeat: vi.fn() }));
+vi.mock("../lib/write_guard.ts", async importOriginal => {
   // 心跳在此测试中被替换，仅复用真实的串行锁。
   const original = await importOriginal();
   return { withMatcherWriteLock: original.withMatcherWriteLock };
 });
-import { withMatcherWriteLock } from "../lib/write_guard.js";
-import { runMatcherOnce } from "../loop.js";
+import { withMatcherWriteLock } from "../lib/write_guard.ts";
+import { runMatcherOnce } from "../loop.ts";
 
 it("keeps automatic expiry ending behind an in-flight match write", async () => {
   let release, entered;

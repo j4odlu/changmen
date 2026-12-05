@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { authenticateIdentity } from "./identity.js";
+import { authenticateIdentity } from "./identity.ts";
 import { resolveRequestAuth } from "./request_auth.js";
 import { login } from "./login_service.js";
 const cookie = { userId: "u", id: "bs", jwtSessionId: "epoch" };

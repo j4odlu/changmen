@@ -28,7 +28,8 @@
   },
   "main": "./index.js",
   "scripts": {
-    "test": "vitest run && node --import ../scripts/testing/offline-env.mjs --test football_orders.smoke.test.mjs pod_bet_execution.smoke.test.mjs sport_matcher_tables.smoke.test.mjs"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run typecheck && vitest run && node --import ../scripts/testing/offline-env.mjs --test football_orders.smoke.test.mjs pod_bet_execution.smoke.test.mjs sport_matcher_tables.smoke.test.mjs tests/runtime.node.mjs"
   },
   "dependencies": {
     "@changmen/api-contract": "file:../packages/api-contract",
@@ -37,5 +38,10 @@
     "@changmen/shared": "file:../packages/shared",
     "dotenv": "^17.4.2",
     "@changmen/match-identity": "file:../packages/match-identity"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.8",
+    "typescript": "6.0.3",
+    "@types/node": "^26.6.6"
   }
 }

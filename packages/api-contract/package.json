@@ -3,6 +3,9 @@
   "type": "module",
   "version": "0.1.0",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
   "description": "changmen 客户端与服务端 HTTP 契约：Esport action 名、DTO 类型、URL 拼装",
   "exports": {
     ".": "./src/index.ts",

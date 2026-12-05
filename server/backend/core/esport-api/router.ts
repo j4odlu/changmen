@@ -29,6 +29,7 @@ import {
   readBrowserSessionCookie,
 } from "../auth/browser_session.js";
 import { login } from "../auth/login_service.js";
+import type { LoginDependencies } from "../auth/login_service.js";
 import * as dbStore from "../db/store.js";
 import { resolveA8Credentials } from "../integrations/a8/config.js";
 import { requirePlatform } from "../shared/adapter_paths.js";
@@ -151,7 +152,7 @@ export function resolveCreditPlateUserName(user: EsportUser | null): string {
   if (name && name !== "admin") {
     return name;
   }
-  return resolveA8Credentials().userName;
+  return resolveA8Credentials().userName as string;
 }
 
 function parseFormBody(raw: string): Record<string, string> {
@@ -228,7 +229,7 @@ export async function handleClientLogin(
   response?: ServerResponse,
 ): Promise<ApiEnvelope> {
   return login(body, {
-    db: sb, loadProfileById: dbStore.loadProfileById, assertProfileActive, touchUserPresence, recordUserLastLogin,
+    db: sb, loadProfileById: dbStore.loadProfileById as LoginDependencies["loadProfileById"], assertProfileActive, touchUserPresence, recordUserLastLogin,
   }, clientIp, cert, userAgent, response) as Promise<ApiEnvelope>;
 }
 
@@ -298,7 +299,7 @@ async function dispatchLegacy(
     const footballResult = await handleFootballOrderAction(action, body, { user: ctx.user });
     return {
       bucket: "core",
-      result: footballResult ?? fail(`未知足球订单 action: ${action}`),
+      result: footballResult as ApiEnvelope | null ?? fail(`未知足球订单 action: ${action}`),
     };
   }
 
@@ -352,7 +353,7 @@ async function dispatchViaRegistry(
     case "core":
       if (isFootballOrderAction(action)) {
         const footballResult = await handleFootballOrderAction(action, body, { user: ctx.user });
-        return footballResult ?? fail(`未知足球订单 action: ${action}`);
+        return footballResult as ApiEnvelope | null ?? fail(`未知足球订单 action: ${action}`);
       }
       return handleCoreAction(action as EsportAction, body, ctx);
     default:
@@ -454,12 +455,12 @@ async function handleCoreAction(
         return ok(empty);
       }
       const betName = row.betName && row.betName !== ".*" ? row.betName : catalogBetName;
-      let gateway: string = row.gateway || "";
-      let token: string = row.token || "";
+      let gateway: string = row.gateway as string || "";
+      let token: string = row.token as string || "";
 
       if (provider === "Stake") {
-        gateway = row.gateway || row.apiUrl || "https://stake.com";
-        token = row.accessToken || row.token || "";
+        gateway = row.gateway as string || row.apiUrl as string || "https://stake.com";
+        token = row.accessToken as string || row.token as string || "";
       }
       if (provider.toUpperCase() === "TF") {
         try {
@@ -734,7 +735,7 @@ export async function handleEsportRequest(
       sendJson(res, 200, resolved.failure);
       return true;
     }
-    const { token: effectiveToken, user } = resolved;
+    const { token: effectiveToken, user } = resolved as { token?: string; user: EsportUser | null };
     // Cookie-authenticated actions require CSRF, including legacy GET writes.
     if (resolved.session && (req.method !== "POST" || !validSessionCsrf(req, resolved.session))) {
       sendJson(res, 200, fail("请求校验失败，请刷新页面", null, "CSRF_INVALID"));
@@ -842,7 +843,7 @@ export async function callEsportAction(
     });
     if (resolved.failure && !PUBLIC_ACTIONS.has(cleanAction))
       return resolved.failure;
-    return handle(cleanAction, body || {}, { token: resolved.token, user: resolved.user });
+    return handle(cleanAction, body || {}, { token: resolved.token, user: resolved.user as EsportUser | null });
   }
   catch (err: any) {
     console.error("[esport:ipc]", action, err);

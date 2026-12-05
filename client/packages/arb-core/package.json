@@ -3,6 +3,9 @@
   "type": "module",
   "version": "0.1.0",
   "private": true,
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
   "description": "changmen 套利纯逻辑：选腿、机会检测、状态 diff（无 Pinia/Vue）",
   "exports": {
     ".": "./src/index.ts",

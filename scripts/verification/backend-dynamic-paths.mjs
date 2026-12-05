@@ -12,7 +12,7 @@ import { sharedLoaderSourceSignature } from "./pm-shared-loader-evidence.mjs";
 const central = "server/venues/loader/adapter_paths.mjs";
 const registry = "server/venues/registry";
 const runtime = `${registry}/runtime`;
-const pgFiles = ["rds/pg_pool.js", "rds/resolve_database_url.js"];
+const pgFiles = ["rds/pg_pool.js", "rds/database_connection_resolution.ts"];
 export const dynamicPathEnvironmentKeys = ["CHANGMEN_ADAPTER_ROOT", "GAMEBET_ADAPTER_ROOT", "CHANGMEN_NODE_ROOT", "GAMEBET_NODE_ROOT", "CHANGMEN_BACKEND_ROOT", "GAMEBET_BACKEND_ROOT", "NODE_PATH", "NODE_OPTIONS"];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 const key = row => JSON.stringify([row.file, row.kind, row.expression, row.loader, row.arguments]);

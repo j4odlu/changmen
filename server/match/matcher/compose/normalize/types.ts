@@ -23,6 +23,10 @@ export interface PlatformMatchInput {
   RotNum?: unknown;
   rotNum?: unknown;
   rot_num?: unknown;
+  IsLive?: unknown;
+  isLive?: unknown;
+  live?: unknown;
+  is_live?: unknown;
 }
 
 export type PlatformMatchBuckets<T extends PlatformMatchInput = PlatformMatchInput> = Readonly<Record<string,

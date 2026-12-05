@@ -4,14 +4,14 @@
  *   node scripts/diff.mjs
  *   node scripts/diff.mjs --id=1189
  */
-import "../lib/env_composer.js";
+import "../lib/env_composer.ts";
 import * as db from "@changmen/db";
-import { composeOnce } from "../compose/compose_once.js";
+import { composeOnce } from "../compose/compose_once.ts";
 import {
   checkBetsWithinPeriods,
   checkHomeSlotConsistency,
   checkReverseSubsetOfSources,
-} from "../compose/invariants.js";
+} from "../compose/invariants.ts";
 
 const idArg = process.argv.find(a => a.startsWith("--id="));
 const onlyId = idArg ? Number(idArg.slice(5)) : null;

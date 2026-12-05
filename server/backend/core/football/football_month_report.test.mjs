@@ -53,7 +53,7 @@ assert.match(src, /fetchFootballOrdersForMonthAggregate/);
 assert.doesNotMatch(src, /(?<!Football)fetchOrdersForMonthAggregate|fetchMoneyLogsForMonthAggregate|account\/report_service/);
 assert.doesNotMatch(src, /FROM orders\b|INTO orders\b/);
 
-const esportReport = readFileSync(join(__dirname, "../account/report_service.js"), "utf8");
+const esportReport = readFileSync(join(__dirname, "../account/monthly_report.ts"), "utf8");
 assert.match(esportReport, /fetchOrdersForMonthAggregate/);
 assert.match(esportReport, /fetchMoneyLogsForMonthAggregate/);
 assert.doesNotMatch(esportReport, /football_orders|fetchFootballOrders/);

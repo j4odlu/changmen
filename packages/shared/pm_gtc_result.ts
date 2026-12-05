@@ -1,6 +1,6 @@
-import type { OrderMarketIdentity } from "./order_market_identity";
+import type { OrderMarketIdentity } from "./order_market_identity.ts";
 /** [changmen 扩展] GTC 受理原单及已确认成交；不含发送授权或撤单命令。 */
-import type { GtcFill, GtcFinancialOrder, GtcOrderState } from "./pm_gtc_order";
+import type { GtcFill, GtcFinancialOrder, GtcOrderState } from "./pm_gtc_order.ts";
 import { gtcUnits } from "./pm_gtc_order.ts";
 
 export interface GtcAcceptedOrder {

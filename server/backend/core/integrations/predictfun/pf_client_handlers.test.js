@@ -139,6 +139,17 @@ vi.mock("../../esport-api/store.js", () => ({
   default: {
     getAccountsForUser: vi.fn(() => [{ accountId: 42, credit: 0, balance: 1000, provider: "PredictFun" }]),
     setAccountsForUser: vi.fn(async () => {}),
+    updateAccountForUser: vi.fn(async (userId, accountId, updates, { preserveBalance = false } = {}) => {
+      const row = { accountId: 42, credit: 0, balance: 1000, provider: "PredictFun" };
+      if (!userId || String(accountId) !== String(row.accountId))
+        return null;
+      const patch = { ...updates };
+      if (preserveBalance) {
+        for (const key of ["balance", "Balance", "totalBalance", "TotalBalance"])
+          delete patch[key];
+      }
+      return { ...row, ...patch, accountId: row.accountId };
+    }),
   },
 }));
 
@@ -295,6 +306,7 @@ vi.mock("./pf_orders.js", () => ({
   },
 }));
 
+import store from "../../esport-api/store.js";
 import * as accountStore from "../../account/account_store.js";
 import * as orderStore from "../../account/order_store.js";
 import * as sb from "@changmen/db";
@@ -551,6 +563,7 @@ describe("pf_client_handlers", () => {
     expect(r.ok).toBe(true);
     expect(r.info.settlement).toBe("unfilled");
     expect(r.info.refunded).toBe(true);
+    expect(store.updateAccountForUser).toHaveBeenCalledWith("u1", 42, expect.objectContaining({ currency: "USDT" }), { preserveBalance: true });
     expect(r.info.official).toBeUndefined();
     expect(r.info.officialStatus).toBeUndefined();
     expect(accountStore.claimCreditPfPendingOrder).toHaveBeenCalled();
@@ -650,6 +663,7 @@ describe("pf_client_handlers", () => {
     const r = await handlePfRefreshBalance({ playerId: 42 }, "u1");
     expect(r.ok).toBe(true);
     expect(r.info.balance).toBe(1000);
+    expect(store.updateAccountForUser).toHaveBeenCalledWith("u1", 42, expect.objectContaining({ currency: "USDT" }), { preserveBalance: true });
     expect(r.info.accountId).toBe(42);
     expect(r.info.currency).toBe("USDT");
     expect(r.info.credit).toBeUndefined();

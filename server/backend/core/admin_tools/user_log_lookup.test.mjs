@@ -27,8 +27,10 @@ describe("backend order lookup extraction preserves its original implementation"
   it("keeps the 38 unchanged function bodies, including query order, validation and data whitelists", () => {
     let count = 0;
     for (const [module, names] of Object.entries(lookupExtractionGroups)) {
-      const source = fs.readFileSync(new URL(`./user_log_lookup/${module}.js`, import.meta.url), "utf8");
-      const tree = ts.createSourceFile("next.js", source, ts.ScriptTarget.Latest, true);
+      const implementation = { logs: "log_projection.ts", rules: "log_correlation_rules.ts", sections: "log_section_projection.ts", payload: "lookup_payload_projection.ts", query: "lookup_query_support.ts" }[module] || `${module}.js`;
+      const source = fs.readFileSync(new URL(`./user_log_lookup/${implementation}`, import.meta.url), "utf8")
+        + (["payload", "query"].includes(module) ? fs.readFileSync(new URL(`./user_log_lookup/${module}.js`, import.meta.url), "utf8") : "");
+      const tree = ts.createSourceFile(implementation, source, ts.ScriptTarget.Latest, true);
       const functions = new Map(tree.statements.filter(ts.isFunctionDeclaration).map(node => [node.name.text, node.getText(tree)]));
       expect([...functions.keys()].sort()).toEqual([...names].sort());
       for (const name of names) {
@@ -42,8 +44,8 @@ describe("backend order lookup extraction preserves its original implementation"
   });
   it("keeps every constant and all 22 public exports behind the original import path", () => {
     expect(Object.keys(lookupPublicApi).sort()).toEqual([...originalLookupExports].sort());
-    const source = fs.readFileSync(new URL("./user_log_lookup/rules.js", import.meta.url), "utf8");
-    const tree = ts.createSourceFile("rules.js", source, ts.ScriptTarget.Latest, true);
+    const source = fs.readFileSync(new URL("./user_log_lookup/log_correlation_rules.ts", import.meta.url), "utf8");
+    const tree = ts.createSourceFile("log_correlation_rules.ts", source, ts.ScriptTarget.Latest, true);
     for (const node of tree.statements.filter(ts.isVariableStatement)) {
       const name = node.declarationList.declarations[0].name.getText(tree);
       expect(executable(node.getText(tree)), name).toBe(executable(originalLookupConstants.get(name)));

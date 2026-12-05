@@ -4,7 +4,7 @@ import {
   getCorsAllowedOrigins,
   resolveCorsAllowOrigin,
   tryHandleCorsPreflight,
-} from "./cors.js";
+} from "./cors.ts";
 
 function mockReq(headers = {}, method = "GET") {
   return { headers, method };

@@ -3,16 +3,16 @@ import { describe, it } from "vitest";
 import {
   applyPlatformBindings,
   clusterByGbThenName,
-} from "../compose/cluster/merge_clusters.js";
+} from "../compose/cluster/merge_clusters.ts";
 import { collectPlatformEntries } from "../compose/normalize/platform_entry.ts";
 import {
   collapsePbEntriesByRotNum,
   isPbRotGroupCollision,
   listPbRotNumSiblings,
   pickPrimaryPbEntry,
-} from "../compose/normalize/pb_rotnum_collapse.js";
-import { collectPeriods } from "../compose/structure/resolve_structure.js";
-import { sourceIdsToBackfill } from "../ops/backfill_platform_match_ids.js";
+} from "../compose/normalize/pb_rotnum_collapse.ts";
+import { collectPeriods } from "../compose/structure/resolve_structure.ts";
+import { sourceIdsToBackfill } from "../ops/backfill_platform_match_ids.ts";
 import { installPlugin, pmOb, pmPb } from "./fixtures.mjs";
 
 const LIVE_ID = "1633928872";

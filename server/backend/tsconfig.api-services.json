@@ -1,0 +1,34 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": [
+    "core/esport-api/value_bet_dashboard.ts",
+    "core/esport-api/telegram_message_service.ts",
+    "core/esport-api/value_bet_service.d.ts",
+    "core/esport-api/telegram_send.d.ts",
+    "core/esport-api/api_services.contract.ts",
+    "core/esport-api/initial_odds_service.ts",
+    "core/esport-api/pm_prematch_projection.ts",
+    "core/esport-api/default_odds.d.ts",
+    "core/esport-api/pm_prematch.d.ts",
+    "core/esport-api/initial_odds.contract.ts",
+    "core/esport-api/sport_list_disk_cache.ts",
+    "core/esport-api/sport_list_cache.d.ts",
+    "core/esport-api/sport_list_cache.contract.ts",
+    "core/esport-api/football_gamma_service.ts",
+    "core/esport-api/baseball_gamma_service.ts",
+    "core/esport-api/basketball_gamma_service.ts",
+    "core/esport-api/tennis_gamma_service.ts",
+    "core/esport-api/football_gamma_fetch.d.ts",
+    "core/esport-api/mlb_gamma_fetch.d.ts",
+    "core/esport-api/nba_gamma_fetch.d.ts",
+    "core/esport-api/tennis_gamma_fetch.d.ts",
+    "core/esport-api/gamma_facades.contract.ts",
+    "core/esport-api/sport_gamma_engine.ts",
+    "core/esport-api/sport_gamma_fetch.d.ts",
+    "core/esport-api/gamma_engine.contract.ts"
+  ]
+}

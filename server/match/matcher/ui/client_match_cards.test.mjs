@@ -8,7 +8,7 @@ vi.mock("@changmen/db", async original => ({ ...await original(),
   fetchPlatformMatchesForHiddenClientMatches: mocks.venues,
   loadTeamMapsForMatcher: mocks.maps,
 }));
-import { fetchMatcherHiddenClientMatches } from "./matcher_data.js";
+import { fetchMatcherHiddenClientMatches } from "./matcher_data.ts";
 
 const html = readFileSync(new URL("./public/index.html", import.meta.url), "utf8");
 const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1])

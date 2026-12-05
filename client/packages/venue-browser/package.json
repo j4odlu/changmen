@@ -452,6 +452,7 @@
     }
   },
   "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
     "ob:lock-observe": "npx tsx adapter/ob/scripts/ob_lock_observe.ts"
   }
 }

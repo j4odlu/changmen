@@ -4,7 +4,7 @@ import {
   recordLoginFailure,
   recordLoginSuccess,
   resetLoginRateLimitForTests,
-} from "./login_rate_limit.js";
+} from "./login_rate_limit.ts";
 
 describe("login rate limit", () => {
   beforeEach(() => resetLoginRateLimitForTests());

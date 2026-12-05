@@ -17,10 +17,10 @@ import { setupAdminTools } from "./core/admin_tools/setup.js";
 import { pullProfilesFromDb } from "./core/db/store.js";
 import { ensurePlatformCredentials } from "./core/esport-api/platform_sync.js";
 import store from "./core/esport-api/store.js";
-import { ensureWinConsoleUtf8 } from "./core/shared/win_console_utf8.js";
+import { ensureWinConsoleUtf8 } from "./core/shared/win_console_utf8.ts";
 import { createHttpHandler } from "./http_routes.js";
 import { createStaticHandler } from "./static_files.js";
-import { setEmbeddedMatcher } from "./core/shared/matcher_mode.js";
+import { setEmbeddedMatcher } from "./core/shared/matcher_mode.ts";
 
 ensureWinConsoleUtf8();
 

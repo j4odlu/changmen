@@ -46,7 +46,7 @@ vi.mock("../auth/browser_session.js", () => ({ browserSessionEnabled: () => h.co
   setBrowserSessionCookie: (res, token) => res.setHeader("Set-Cookie", token),
 }));
 vi.mock("../auth/web_session_security.js", () => ({ validAuthOrigin: () => true, validSessionCsrf: () => true }));
-vi.mock("../auth/login_rate_limit.js", () => ({ checkLoginRateLimit: () => ({ limited: false }), recordLoginFailure: vi.fn(), recordLoginSuccess: vi.fn() }));
+vi.mock("../auth/login_rate_limit.ts", () => ({ checkLoginRateLimit: () => ({ limited: false }), recordLoginFailure: vi.fn(), recordLoginSuccess: vi.fn() }));
 vi.mock("../shared/client_cert_gate.js", () => ({ readClientCertStatus: () => null, clientCertificateAudit: () => ({}),
   clientCertCnFromSubject: () => "", certLoginBindError: () => null }));
 vi.mock("../shared/adapter_paths.js", () => ({ requirePlatform: vi.fn() }));

@@ -1,0 +1,27 @@
+{
+  "extends": "./tsconfig.shared.json",
+  "include": [
+    "core/admin_tools/user_log_lookup/log_projection.ts",
+    "core/admin_tools/user_log_lookup/logs.d.ts",
+    "core/admin_tools/user_log_lookup/logs.contract.ts",
+    "core/admin_tools/admin_telegram_service.ts",
+    "core/admin_tools/client_admin_notify_handler.ts",
+    "core/admin_tools/telegram.d.ts",
+    "core/admin_tools/client_mirror_notify.d.ts",
+    "core/admin_tools/admin_notify.contract.ts",
+    "core/admin_tools/order_notification_service.ts",
+    "core/admin_tools/admin_hook_setup.ts",
+    "core/admin_tools/order_notify.d.ts",
+    "core/admin_tools/setup.d.ts",
+    "core/admin_tools/order_notifications.contract.ts",
+    "core/admin_tools/user_log_lookup/log_correlation_rules.ts",
+    "core/admin_tools/user_log_lookup/log_section_projection.ts",
+    "core/admin_tools/user_log_lookup/correlation.contract.ts",
+    "core/admin_tools/user_log_lookup/lookup_payload_projection.ts",
+    "core/admin_tools/user_log_lookup/payload.d.ts",
+    "core/admin_tools/user_log_lookup/payload.contract.ts",
+    "core/admin_tools/order_observation.d.ts",
+    "core/admin_tools/user_log_lookup/lookup_query_support.ts",
+    "core/admin_tools/user_log_lookup/query_support.contract.ts"
+  ]
+}

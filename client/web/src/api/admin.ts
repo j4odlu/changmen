@@ -17,6 +17,33 @@ import type { MonthReportPayload } from "@/types/monthReport";
 import { post, unwrap } from "@/api/client";
 import { filterAdminOrdersBelongingToDate } from "@/shared/adminOrderDisplay";
 
+export interface AdminBlackMoneyRow {
+  id: number;
+  userId: string;
+  userName: string;
+  playerId: number;
+  playerName: string;
+  platformName: string;
+  provider: string;
+  money: number;
+  currency: string;
+  description: string;
+  createAt: number;
+  updatedAt: number;
+}
+
+export interface AdminBlackMoneyPage {
+  list: AdminBlackMoneyRow[];
+  total: number;
+  totals: { currency: string; money: number; count: number }[];
+  pageIndex: number;
+  pageSize: number;
+}
+
+export async function getAdminBlackMoney(body: Record<string, unknown>) {
+  return unwrap(await post<AdminBlackMoneyPage>("Client_AdminBlackMoney", body));
+}
+
 export async function getAdminDashboard(date?: string) {
   return unwrap(await post<AdminDashboard>("Client_AdminDashboard", date ? { date } : {}));
 }

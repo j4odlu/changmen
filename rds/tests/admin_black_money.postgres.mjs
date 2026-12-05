@@ -1,0 +1,53 @@
+/* eslint-disable no-restricted-imports, antfu/no-top-level-await -- Standalone native Node integration test using an isolated PostgreSQL cluster. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { withTemporaryPostgres } from "../../scripts/testing/temporary-postgres.mjs";
+
+await withTemporaryPostgres(async () => {
+  const { getPgPool } = await import("../rds/common.js");
+  const { fetchAdminBlackMoney } = await import("../admin_black_money.js");
+  const pool = getPgPool();
+  const a = "00000000-0000-0000-0000-000000000001";
+  const b = "00000000-0000-0000-0000-000000000002";
+  const query = filters => fetchAdminBlackMoney({ pageIndex: 1, pageSize: 20, ...filters });
+  try {
+    await pool.query(`CREATE TABLE profiles (id uuid PRIMARY KEY, user_name text);
+      CREATE TABLE players (id bigint PRIMARY KEY, owner_user_id uuid, player_name text, platform_name text, provider text, deleted_at bigint);
+      CREATE TABLE money_logs (id bigint PRIMARY KEY, user_id uuid, player_id bigint, type text, money float8, currency text, description text, create_at bigint, updated_at bigint)`);
+    await pool.query("INSERT INTO profiles VALUES ($1,'甲'),($2,'乙')", [a, b]);
+    await pool.query("INSERT INTO players VALUES (1,$1,'已注销账号','平台甲','OB',1),(2,$2,'另一个账号','平台乙','IM',NULL)", [a, b]);
+    await pool.query(`INSERT INTO money_logs VALUES
+      (1,$1,1,'Lose',10,'CNY','普通备注',100,100),
+      (2,$1,1,'Lose',20,'CNY','字面%_备注',200,200),
+      (3,$1,1,'Lose',3,'USDT','美元',200,200),
+      (4,$2,2,'Lose',99,'CNY','另一团队',300,300),
+      (5,$1,1,'Recharge',1000,'CNY','充值',200,200),
+      (6,$1,1,'Withdraw',500,'CNY','提现',200,200)`, [a, b]);
+    await test("only Lose rows are returned, with stable pagination and full currency totals", async () => {
+      const data = await query({ userId: a, pageSize: 1 });
+      assert.equal(data.total, 3); assert.equal(data.list[0].id, 3);
+      assert.deepEqual(data.totals, [{ currency: "CNY", money: 30, count: 2 }, { currency: "USDT", money: 3, count: 1 }]);
+      assert.equal((await query({ userId: a, pageSize: 1, pageIndex: 2 })).list[0].id, 2);
+      const empty = await query({ userId: a, pageIndex: 99 });
+      assert.equal(empty.total, 3); assert.deepEqual(empty.list, []);
+    });
+    await test("empty scopes never widen to all users and user scopes intersect", async () => {
+      assert.equal((await query({ userIds: [] })).total, 0);
+      assert.equal((await query({ userIds: [a], userId: b })).total, 0);
+      assert.equal((await query({ userIds: [a] })).total, 3);
+    });
+    await test("date boundaries, provider, literal wildcards and injected SQL remain filters", async () => {
+      assert.equal((await query({ startAt: 200, endAt: 300, provider: "OB" })).total, 2);
+      assert.equal((await query({ keyword: "%_" })).total, 1);
+      assert.equal((await query({ keyword: "' OR true --" })).total, 0);
+    });
+    await test("soft-deleted and missing accounts retain records without joining another owner's account", async () => {
+      assert.equal((await query({ userId: a })).list[0].player_name, "已注销账号");
+      await pool.query("UPDATE players SET owner_user_id=$1 WHERE id=1", [b]);
+      const data = await query({ userId: a });
+      assert.equal(data.total, 3); assert.equal(data.list[0].player_name, "");
+      assert.equal(data.list[0].provider, "");
+    });
+  }
+  finally { await pool.end(); }
+});

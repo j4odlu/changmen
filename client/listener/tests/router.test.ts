@@ -23,7 +23,7 @@ describe("original routes and guards with listener history", () => {
     expect(state.routes.map(route => route.path)).toEqual([
       "/admin/certificates", "/login", "/", "/sports", "/sports/:sport(football|basketball|baseball|tennis)",
       "/admin", "/admin/users", "/admin/accounts", "/admin/leaderboard", "/admin/orders", "/admin/football-orders",
-      "/admin/maintenance", "/admin/orders-matrix", "/admin/reports", "/admin/football-reports", "/admin/analytics",
+      "/admin/maintenance", "/admin/orders-matrix", "/admin/reports", "/admin/black-money", "/admin/football-reports", "/admin/analytics",
       "/admin/ev-analytics", "/admin/bet-profit-analytics", "/admin/polymarket-builder", "/admin/health", "/admin/value-bet",
     ]);
   });

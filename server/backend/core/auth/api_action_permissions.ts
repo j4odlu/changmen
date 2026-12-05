@@ -36,6 +36,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
 ]);
 
 const LEADER_ALLOWED_ACTIONS = new Set([
+  "Client_AdminBlackMoney",
   "Client_AdminValueBetAnalytics",
   "Client_AdminDashboard",
   "Client_AdminUsers",

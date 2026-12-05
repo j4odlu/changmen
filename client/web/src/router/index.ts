@@ -85,6 +85,12 @@ const router = createRouter({
       meta: { requiresAdmin: true },
     },
     {
+      path: "/admin/black-money",
+      name: "admin-black-money",
+      component: () => import("@/views/AdminBlackMoneyView.vue"),
+      meta: { requiresAdmin: true },
+    },
+    {
       path: "/admin/football-reports",
       name: "admin-football-reports",
       component: () => import("@/views/AdminFootballReportsView.vue"),

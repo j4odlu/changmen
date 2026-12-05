@@ -12,6 +12,7 @@
     "types": ["node"]
   },
   "include": [
+    "money_log_evidence.ts",
     "venue_account_fingerprint.ts",
     "versioned_snapshot_cache_runtime.ts",
     "runtime.contract.ts",

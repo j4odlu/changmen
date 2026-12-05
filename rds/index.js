@@ -19,6 +19,7 @@
  */
 
 import { loadChangmenEnv } from "@changmen/storage/load_env";
+export { saveMoneyLogWithEvidence, fetchMoneyLogEvidence } from "./money_log_evidence.ts";
 export { fetchAdminBlackMoney } from "./admin_black_money.js";
 export { upsertPmGtcOrders } from "./rds/orderModes/gtc/pm_gtc_orders_store.js";
 export { financialOrdersRelation } from "./rds/native_orders.js";

@@ -67,6 +67,22 @@ describe("client account service business boundaries", () => {
   it("checks ownership before money log listing and saving, retaining casing aliases", async () => {
     await service.handleGetMoneyLogs({ playerId: 7, pageIndex: -1, pageSize: "2.5" }, "u"); expect(account.listMoneyLogs).toHaveBeenCalledWith(7, -1, 2.5, "u"); const body = { PlayerID: 7 }; account.saveMoneyLog.mockResolvedValue({ ID: 1 }); await service.handleSaveMoneyLog(body, "u"); expect(account.saveMoneyLog).toHaveBeenCalledWith(body, "u");
   });
+  it("rejects non-string and unknown money types before they can bypass loss policies", async () => {
+    for (const type of [["Lose"], { type: "Lose" }, "lose", "Other", 0]) {
+      for (const field of ["type", "Type"]) {
+        expect(await service.handleSaveMoneyLog({ playerId: 7, [field]: type }, "u")).toEqual({ ok: false, msg: "资金记录类型无效" });
+      }
+    }
+    expect(account.saveMoneyLog).not.toHaveBeenCalled();
+  });
+  it("keeps loss and funding categories separate when editing through the API", async () => {
+    account.saveMoneyLog.mockResolvedValue({ ID: 9 });
+    for (const [previous, type] of [["Lose", "Recharge"], ["Lose", "Withdraw"], ["Recharge", "Lose"], ["Withdraw", "Lose"]]) {
+      account.getMoneyLog.mockResolvedValue({ ID: 9, PlayerID: 7, Type: previous });
+      expect(await service.handleSaveMoneyLog({ playerId: 7, logId: 9, type }, "u")).toEqual({ ok: false, msg: "被黑记录与充提记录不能互相转换" });
+    }
+    expect(account.saveMoneyLog).not.toHaveBeenCalled();
+  });
   it("keeps RAY recovery's exact boolean flag and bypass of ordinary history", async () => {
     const ids = [" original "]; expect(await service.handleGetPlayerOrder({ playerId: 7, rayMonitorOnly: true, orderIds: ids }, "u")).toEqual({ ok: true, info: { logs: [], orders: [] } }); expect(ports.monitor).toHaveBeenCalledWith(7, "u", ids); expect(account.listMoneyLogs).not.toHaveBeenCalled(); expect(orders.listByPlayer).not.toHaveBeenCalled();
   });

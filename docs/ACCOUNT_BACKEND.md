@@ -62,6 +62,20 @@ orders / money_logs
 | `Client_DeletePlayer` | 软删 player + 从内存账号列表移除；保留被黑、充值、提现等资金记录及历史报表统计 |
 | `Client_SaveOrder` / `SaveMoneyLog` | 仅本人 player_id |
 
+### 被黑记录截图（[changmen 扩展]）
+
+「充提登记」窗口中的「充提记录」与「黑钱记录」分别展示、分页和新增。新增被黑记录及编辑历史被黑记录时，均必须有截图；已有截图可保留或替换。充值、提现不要求截图，历史无图记录仍参与统计。
+
+当前暂仅允许 OB 平台账号新增黑钱记录。后端按所属 player 的 provider 校验；其他平台原有的被黑记录仍可查看和编辑，编辑时沿用截图必填规则。被黑记录与充提记录禁止互相转换，充值与提现之间仍可修改。
+
+不在允许名单的平台：没有历史黑钱记录时隐藏整个黑钱记录区域；有历史记录时仅显示列表和既有记录操作，不显示新增入口或平台限制提示。
+
+允许新增的平台名单统一在 `packages/shared/money_log_config.ts` 的 `moneyLogConfig.lossRecordProviders` 配置，使用账号 provider 代码。前端入口、提示文案和后端校验共用该模块；后续调整名单只需修改此处并发版。空名单表示暂停所有平台新增，不影响历史记录查看和编辑。
+
+截图支持 PNG/JPG/WebP，单张最大1MB，存于 RDS `money_log_evidence` 的私有二进制字段。金额和截图在同一事务提交；列表不携带图片正文，查看时经 Cookie 会话鉴权：用户仅看本人记录，管理员按现有角色及团队可见范围查看。账号软删除保留记录和截图。
+
+上线前须单独执行新增结构维护。先运行 `node rds/maintenance/apply-money-log-evidence.mjs` 只读检查；明确批准后加 `--apply` 创建截图表，再运行只读检查。该入口只处理新增的 `rds/assets/maintenance/money_log_evidence.sql`，按独立的 `money-log-evidence-schema.json` 核验；不修改已部署 SQL 基线、不回放历史迁移、不改写资金记录。应用启动不会自动建表；结构未就绪时拒绝保存截图。历史无图记录只有编辑保存时才要求补图，不做批量回填。
+
 ## 预测市场：仓位（买单）与减仓事件（`[changmen 扩展]`）
 
 仅 **Polymarket / PredictFun**。无 A8 协议字段；落在 `orders.raw` + 前端展示层。

@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "schema": {
+    "tables": {
+      "money_log_evidence": {
+        "kind": "r",
+        "persistence": "p",
+        "rowSecurity": false,
+        "forceRowSecurity": false
+      }
+    },
+    "columns": {
+      "money_log_evidence.created_at": {
+        "type": "bigint",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      },
+      "money_log_evidence.image": {
+        "type": "bytea",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      },
+      "money_log_evidence.log_id": {
+        "type": "bigint",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      },
+      "money_log_evidence.mime": {
+        "type": "text",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      },
+      "money_log_evidence.updated_at": {
+        "type": "bigint",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      }
+    },
+    "constraints": {
+      "money_log_evidence.money_log_evidence_image_check": {
+        "validated": true,
+        "definition": "CHECK (((octet_length(image) > 0) AND (octet_length(image) <= 1048576)))"
+      },
+      "money_log_evidence.money_log_evidence_log_id_fkey": {
+        "validated": true,
+        "definition": "FOREIGN KEY (log_id) REFERENCES money_logs(id) ON DELETE CASCADE"
+      },
+      "money_log_evidence.money_log_evidence_mime_check": {
+        "validated": true,
+        "definition": "CHECK ((mime = ANY (ARRAY['image/png'::text, 'image/jpeg'::text, 'image/webp'::text])))"
+      },
+      "money_log_evidence.money_log_evidence_pkey": {
+        "validated": true,
+        "definition": "PRIMARY KEY (log_id)"
+      }
+    },
+    "indexes": {
+      "money_log_evidence.money_log_evidence_pkey": {
+        "ready": true,
+        "valid": true,
+        "definition": "CREATE UNIQUE INDEX money_log_evidence_pkey ON public.money_log_evidence USING btree (log_id)"
+      }
+    },
+    "sequences": {},
+    "functions": {},
+    "triggers": {}
+  }
+}

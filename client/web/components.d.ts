@@ -116,6 +116,7 @@ declare module 'vue' {
     LoseOrderView: typeof import('./src/components/order/LoseOrderView.vue')['default']
     MakeupCalcBar: typeof import('./src/components/user/MakeupCalcBar.vue')['default']
     MatchCard: typeof import('./src/components/match/MatchCard.vue')['default']
+    MoneyEvidenceDialog: typeof import('./src/components/account/MoneyEvidenceDialog.vue')['default']
     MoneyInfoDialog: typeof import('./src/components/account/MoneyInfoDialog.vue')['default']
     MoneyLogDialog: typeof import('./src/components/account/MoneyLogDialog.vue')['default']
     MoneyRiskView: typeof import('./src/components/account/MoneyRiskView.vue')['default']

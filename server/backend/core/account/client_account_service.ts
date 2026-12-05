@@ -10,6 +10,7 @@ type AccountMutation = (userId: unknown, ids: number[], transform: (snapshot: Ac
 
 import { isVenueAccountKeyUniqueViolation, VenueAccountKeyConflictError } from "@changmen/db/venue_account_key.js";
 import { normalizeAccountMultiplyField, preserveStoredAccountMultiply } from "@changmen/shared/account_multiply";
+import { canCreateLossRecord, lossRecordRestrictionMessage } from "@changmen/shared/money_log_config";
 import { saveObservationBatch } from "../admin_tools/order_observation.js";
 import * as dbStore from "../db/store.js";
 import store from "../esport-api/store.js";
@@ -160,10 +161,32 @@ async function handleSaveMoneyLog(body: AccountServiceBody, userId: unknown): Pr
   const owned = await assertPlayerOwnedByUser(playerId, userId);
   if (!owned.ok)
     return owned;
-  const row = await accountStore.saveMoneyLog(body, userId);
-  if (!row)
-    return { ok: false, msg: "保存失败" };
-  return { ok: true, info: row };
+  const type = body.type ?? body.Type ?? "Recharge";
+  if (type !== "Recharge" && type !== "Withdraw" && type !== "Lose")
+    return { ok: false, msg: "资金记录类型无效" };
+  const logId = Number(body.logId ?? body.ID) || 0;
+  let existingLoss = false;
+  if (logId) {
+    const existing = await accountStore.getMoneyLog(logId, userId);
+    if (!existing || Number(existing.PlayerID) !== Number(playerId))
+      return { ok: false, msg: "资金记录不存在或不属于该账号" };
+    existingLoss = existing.Type === "Lose";
+    if (existingLoss !== (type === "Lose"))
+      return { ok: false, msg: "被黑记录与充提记录不能互相转换" };
+  }
+  // Existing losses remain editable; only new losses use the provider allowlist.
+  if (type === "Lose" && !existingLoss
+    && !canCreateLossRecord(owned.player?.provider))
+    return { ok: false, msg: lossRecordRestrictionMessage };
+  try {
+    const row = await accountStore.saveMoneyLog(body, userId);
+    if (!row)
+      return { ok: false, msg: "保存失败" };
+    return { ok: true, info: row };
+  }
+  catch (error) {
+    return { ok: false, msg: error instanceof Error ? error.message : "保存失败" };
+  }
 }
 
 async function handleDeleteMoneyLog(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult> {

@@ -3,6 +3,7 @@
  * 勿从本文件 import router 的运行时符号，以免 ESM 环。
  */
 import * as adminService from "../account/admin_service.js";
+import { getAdminMoneyLogEvidence } from "../account/money_log_evidence_service.js";
 import { listAdminBlackMoney } from "../account/admin_black_money.js";
 import { getAdminLeaderboardUsers, setAdminLeaderboardExcluded } from "../account/admin_leaderboard.js";
 import { getMonthReport } from "../account/report_service.js";
@@ -57,6 +58,10 @@ export async function handleAdminAction(
     return null;
 
   switch (action) {
+    case "Client_AdminMoneyLogEvidence": {
+      try { return ok(await getAdminMoneyLogEvidence(body.logId, ctx.user)); }
+      catch (error) { return fail(error instanceof Error ? error.message : "截图加载失败"); }
+    }
     case "Client_AdminBlackMoney": {
       try {
         return ok(await listAdminBlackMoney(body, ctx.user));

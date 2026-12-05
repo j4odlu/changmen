@@ -337,7 +337,7 @@ async function saveMoneyLog(payload: StorageRow, userId: unknown): Promise<Money
   const logId = Number(payload.logId ?? payload.ID) || 0;
   const type = payload.type ?? payload.Type ?? "Recharge";
   const description = payload.description ?? payload.Description ?? "";
-  const saved = await sb.upsertMoneyLog({
+  const row = {
     id: logId > 0 ? logId : undefined,
     user_id: userId,
     player_id: Number(payload.playerId ?? payload.PlayerID),
@@ -347,7 +347,10 @@ async function saveMoneyLog(payload: StorageRow, userId: unknown): Promise<Money
     description,
     is_auto: resolveIsAuto(payload, description, type),
     create_at: parseCreateAt(payload.createAt ?? payload.CreateAt),
-  });
+  };
+  const saved = type === "Lose"
+    ? await sb.saveMoneyLogWithEvidence(row, payload.evidenceDataUrl)
+    : await sb.upsertMoneyLog(row);
   return dbRowToMoneyLog(saved);
 }
 

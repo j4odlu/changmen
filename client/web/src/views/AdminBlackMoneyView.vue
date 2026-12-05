@@ -4,6 +4,7 @@ import type { AdminUserRow } from "@/types/admin";
 import { formatDate } from "@changmen/client-core/shared/format";
 import { computed, onMounted, reactive, ref } from "vue";
 import { getAdminBlackMoney, getAdminUsers, getTeams } from "@/api/admin";
+import MoneyEvidenceDialog from "@/components/account/MoneyEvidenceDialog.vue";
 import AdminLayout from "@/components/admin/AdminLayout.vue";
 import { useUserStore } from "@/stores/userStore";
 import { ALL_PLATFORMS } from "@/types/userConfig";
@@ -16,6 +17,7 @@ const users = ref<AdminUserRow[]>([]);
 const teams = ref<TeamRow[]>([]);
 const result = ref<AdminBlackMoneyPage | null>(null);
 const loading = ref(false);
+const evidenceLogId = ref<number | null>(null);
 const error = ref("");
 const optionsError = ref("");
 const pageIndex = ref(1);
@@ -140,12 +142,20 @@ onMounted(async () => {
               </template>
             </el-table-column>
             <el-table-column prop="description" label="备注" min-width="220" />
+            <el-table-column label="证据" width="100">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="evidenceLogId = row.id">
+                  查看截图
+                </el-button>
+              </template>
+            </el-table-column>
           </el-table>
           <el-pagination class="black-money-pagination" :current-page="pageIndex" :page-size="pageSize" :page-sizes="[20, 50, 100, 200]" :total="result?.total ?? 0" layout="total, sizes, prev, pager, next" @change="changePage" />
         </template>
       </div>
     </section>
   </AdminLayout>
+  <MoneyEvidenceDialog :log-id="evidenceLogId" admin @close="evidenceLogId = null" />
 </template>
 
 <style scoped>

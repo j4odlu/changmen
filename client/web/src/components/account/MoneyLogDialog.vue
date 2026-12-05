@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { MoneyLogRow } from "@/types/esport";
+import { formatDate } from "@changmen/client-core/shared/format";
+import { canCreateLossRecord } from "@changmen/shared/money_log_config";
 import { ElMessage } from "element-plus";
 import { computed, ref, watch } from "vue";
 import { deleteMoneyLog, getMoneyLogs } from "@/api/esport";
+import MoneyEvidenceDialog from "@/components/account/MoneyEvidenceDialog.vue";
 import MoneyInfoDialog from "@/components/account/MoneyInfoDialog.vue";
 import MoneyRiskView from "@/components/account/MoneyRiskView.vue";
 import { Currency, getExchange } from "@/shared/currency";
-import { formatDate } from "@changmen/client-core/shared/format";
 import { useAccountStore } from "@/stores/accountStore";
 
 /** 对齐 A8 bundle `MoneyView`（fDe） */
@@ -20,17 +22,28 @@ const emit = defineEmits<{ close: [] }>();
 const accountStore = useAccountStore();
 
 const visible = ref(false);
-const logs = ref<MoneyLogRow[]>([]);
 const allLogs = ref<MoneyLogRow[]>([]);
 const pageIndex = ref(1);
+const lossPageIndex = ref(1);
 const pageSize = 10;
-const total = ref(0);
+const fundingRows = computed(() => allLogs.value.filter(r => (r.Type ?? r.type) !== "Lose"));
+const lossRows = computed(() => allLogs.value.filter(r => (r.Type ?? r.type) === "Lose"));
+const logs = computed(() => fundingRows.value.slice((pageIndex.value - 1) * pageSize, pageIndex.value * pageSize));
+const lossLogs = computed(() => lossRows.value.slice((lossPageIndex.value - 1) * pageSize, lossPageIndex.value * pageSize));
+const infoMode = ref<"funding" | "loss">("funding");
+let loadSequence = 0;
 const loading = ref(false);
 const infoOpen = ref(false);
+const evidenceLogId = ref<number | null>(null);
 const editLogId = ref<number | undefined>();
 const riskKey = ref(0);
 
 const account = computed(() => accountStore.findAccount(props.accountId));
+const canCreateLoss = computed(() => canCreateLossRecord(account.value?.provider));
+const recordGroups = computed(() => [
+  { key: "funding", title: "充提记录" },
+  ...(canCreateLoss.value || lossRows.value.length ? [{ key: "loss", title: "黑钱记录" } as const] : []),
+] as const);
 
 /** PredictFun：链上 USDT 为展示真源；A8 授信/充提公式不适用 */
 const isPredictFun = computed(
@@ -41,7 +54,7 @@ const title = computed(() => {
   const acc = account.value;
   if (!acc)
     return "充提登记";
-  return `${acc.platformName || acc.provider} / ${acc.playerName}`;
+  return `${acc.platformName || acc.provider} / ${acc.venueAccountName || acc.playerName}`;
 });
 
 const typeLabels: Record<string, string> = {
@@ -82,25 +95,30 @@ function tableRowClass({ row }: { row: MoneyLogRow }) {
 async function loadLogs(page = pageIndex.value) {
   if (!props.accountId)
     return;
+  const seq = ++loadSequence;
+  const accountId = props.accountId;
   loading.value = true;
   try {
     const res = await getMoneyLogs({
       playerId: props.accountId,
-      pageIndex: page,
+      pageIndex: 1,
       pageSize,
     });
     const data = (res as { data?: MoneyLogRow[] })?.data;
-    logs.value = (res?.list ?? []) as MoneyLogRow[];
-    allLogs.value = data?.length ? data : logs.value;
-    total.value = res?.total ?? res?.RecordCount ?? logs.value.length;
-    pageIndex.value = page;
+    if (seq !== loadSequence || accountId !== props.accountId)
+      return;
+    allLogs.value = data ?? (res?.list ?? []) as MoneyLogRow[];
+    pageIndex.value = Math.max(1, Math.min(page, Math.ceil(fundingRows.value.length / pageSize)));
+    lossPageIndex.value = Math.max(1, Math.min(lossPageIndex.value, Math.ceil(lossRows.value.length / pageSize)));
     riskKey.value += 1;
   }
   catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : "加载充提记录失败");
+    if (seq === loadSequence)
+      ElMessage.error(e instanceof Error ? e.message : "加载资金记录失败");
   }
   finally {
-    loading.value = false;
+    if (seq === loadSequence)
+      loading.value = false;
   }
 }
 
@@ -108,8 +126,15 @@ watch(
   () => props.open,
   (open) => {
     visible.value = open;
-    if (open)
+    if (open) {
+      allLogs.value = [];
+      lossPageIndex.value = 1;
       void loadLogs(1);
+    }
+    else {
+      ++loadSequence;
+      loading.value = false;
+    }
   },
   { immediate: true },
 );
@@ -117,8 +142,11 @@ watch(
 watch(
   () => props.accountId,
   (id) => {
-    if (props.open && id)
+    if (props.open && id) {
+      allLogs.value = [];
+      lossPageIndex.value = 1;
       void loadLogs(1);
+    }
   },
 );
 
@@ -126,14 +154,25 @@ function onClosed() {
   emit("close");
 }
 
-function openCreate() {
+function openCreate(mode: "funding" | "loss") {
+  if (mode === "loss" && !canCreateLoss.value)
+    return;
+  infoMode.value = mode;
   editLogId.value = undefined;
   infoOpen.value = true;
 }
 
 function openEdit(row: MoneyLogRow) {
+  infoMode.value = (row.Type ?? row.type) === "Lose" ? "loss" : "funding";
   editLogId.value = row.ID ?? row.logId;
   infoOpen.value = true;
+}
+
+function setGroupPage(group: "funding" | "loss", page: number) {
+  if (group === "loss")
+    lossPageIndex.value = page;
+  else
+    pageIndex.value = page;
 }
 
 async function removeLog(row: MoneyLogRow) {
@@ -227,14 +266,14 @@ async function onInfoClosed() {
 
       <MoneyRiskView :key="riskKey" :player-id="accountId" />
 
-      <fieldset>
-        <legend @click="openCreate">
-          充提记录
-          <el-button link type="primary" class="am-icon-plus" />
+      <fieldset v-for="group in recordGroups" :key="group.key">
+        <legend @click="openCreate(group.key)">
+          {{ group.title }}
+          <el-button v-if="group.key !== 'loss' || canCreateLoss" link type="primary" class="am-icon-plus" />
         </legend>
         <el-table
           v-loading="loading"
-          :data="logs"
+          :data="group.key === 'loss' ? lossLogs : logs"
           border
           size="small"
           class="table"
@@ -271,6 +310,13 @@ async function onInfoClosed() {
               {{ row.Description ?? row.description ?? row.Remark ?? "—" }}
             </template>
           </el-table-column>
+          <el-table-column v-if="group.key === 'loss'" label="证据" width="90" align="center">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="evidenceLogId = row.ID ?? row.logId ?? null">
+                查看截图
+              </el-button>
+            </template>
+          </el-table-column>
           <el-table-column label="操作" width="80" align="center" fixed="right">
             <template #default="{ row }">
               <el-button
@@ -291,12 +337,12 @@ async function onInfoClosed() {
 
         <div class="pageSplit flex flex-center">
           <el-pagination
-            v-model:current-page="pageIndex"
+            :current-page="group.key === 'loss' ? lossPageIndex : pageIndex"
             background
             layout="prev, pager, next"
-            :total="total"
+            :total="group.key === 'loss' ? lossRows.length : fundingRows.length"
             :page-size="pageSize"
-            @current-change="loadLogs"
+            @update:current-page="setGroupPage(group.key, $event)"
           />
         </div>
       </fieldset>
@@ -304,12 +350,13 @@ async function onInfoClosed() {
     <el-empty v-else description="账号不存在或已删除" />
   </el-dialog>
 
+  <MoneyEvidenceDialog :log-id="evidenceLogId" @close="evidenceLogId = null" />
   <MoneyInfoDialog
     v-if="infoOpen"
     :open="infoOpen"
     :player-id="accountId"
     :log-id="editLogId"
+    :mode="infoMode"
     @close="onInfoClosed"
-    @saved="onInfoClosed"
   />
 </template>

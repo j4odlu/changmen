@@ -41,6 +41,7 @@
     "./time/match_time": "./time/match_time.ts",
     "./im_parse": "./im_parse.ts",
     "./account_multiply": "./account_multiply.ts",
+    "./money_log_config": "./money_log_config.ts",
     "./account_persist": "./account_persist.ts",
     "./currency": "./currency.ts",
     "./integrations/a8_dev_credentials": "./integrations/a8_dev_credentials.ts",

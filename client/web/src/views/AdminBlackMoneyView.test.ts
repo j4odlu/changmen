@@ -6,6 +6,7 @@ const ports = vi.hoisted(() => ({ query: vi.fn(), users: vi.fn(), teams: vi.fn()
 vi.mock("@/api/admin", () => ({ getAdminBlackMoney: ports.query, getAdminUsers: ports.users, getTeams: ports.teams }));
 vi.mock("@/stores/userStore", () => ({ useUserStore: () => ({ get isAdmin() { return ports.admin; } }) }));
 vi.mock("@/components/admin/AdminLayout.vue", () => ({ default: {} }));
+vi.mock("@/components/account/MoneyEvidenceDialog.vue", () => ({ default: {} }));
 vi.mock("element-plus/es/components/base/style/css", () => ({}));
 vi.mock("element-plus/es/components/button/style/css", () => ({}));
 vi.mock("element-plus/es/components/date-picker/style/css", () => ({}));

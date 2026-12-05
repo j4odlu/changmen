@@ -168,7 +168,7 @@ export async function fetchAllMoneyLogs(): Promise<MoneyLogRow[]> {
   }
 }
 
-export async function upsertMoneyLog(row: MoneyLogRow | null | undefined): Promise<MoneyLogRow | null> {
+export async function upsertMoneyLog(row: MoneyLogRow | null | undefined, options: { client?: RdsQueryPort } = {}): Promise<MoneyLogRow | null> {
   if (!row?.user_id || row?.player_id == null)
     return null;
   const now = Date.now();
@@ -184,7 +184,7 @@ export async function upsertMoneyLog(row: MoneyLogRow | null | undefined): Promi
     updated_at: Number(row.updated_at) || now,
   };
   const id = Number(row.id) || 0;
-  const pool = (getPgPool as () => RdsPool | null)();
+  const pool = options.client ?? (getPgPool as () => RdsPool | null)();
   if (!pool)
     return null;
   try {

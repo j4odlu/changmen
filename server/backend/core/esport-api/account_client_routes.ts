@@ -3,6 +3,7 @@
  * 勿 import router 运行时符号，以免 ESM 环。
  */
 import * as accountService from "../account/account_service.js";
+import { getUserMoneyLogEvidence } from "../account/money_log_evidence_service.js";
 import * as accountStore from "../account/account_store.js";
 import { getMonthReport } from "../account/report_service.js";
 import * as dbStore from "../db/store.js";
@@ -54,6 +55,7 @@ const ACCOUNT_CLIENT_ACTIONS = new Set([
   "Client_RefreshAccountBalance",
   "Client_GetMoneyLogs",
   "Client_GetMoneyLog",
+  "Client_GetMoneyLogEvidence",
   "Client_MonthReport",
   "Client_GetUserProfit",
   "Client_CreateTagPlatform",
@@ -88,6 +90,10 @@ export async function handleAccountClientAction(
     return null;
 
   switch (action) {
+    case "Client_GetMoneyLogEvidence": {
+      try { return ok(await getUserMoneyLogEvidence(body.logId, ctx.user!.id)); }
+      catch (error) { return fail(error instanceof Error ? error.message : "截图加载失败"); }
+    }
     case "Client_SaveData": {
       if (!body.key)
         return fail("key required");

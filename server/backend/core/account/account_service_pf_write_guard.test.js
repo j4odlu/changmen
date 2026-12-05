@@ -61,7 +61,6 @@ vi.mock("./account_store.js", () => ({
   saveMoneyLog: vi.fn(),
   deleteMoneyLog: vi.fn(),
   deletePlayer: vi.fn(),
-  deletePlayerData: vi.fn(),
   createTagPlatform: vi.fn(),
   listTagPlatforms: vi.fn(),
   saveUserLog: vi.fn(),
@@ -117,16 +116,13 @@ describe("PredictFun client write guard", () => {
     vi.clearAllMocks();
   });
 
-  it("removes a successfully deleted account before asynchronous log cleanup, even if cleanup fails", async () => {
+  it("removes a successfully soft-deleted account without invoking financial cleanup", async () => {
     const { handleDeletePlayer } = await import("./account_service.js");
     const accountStore = await import("./account_store.js");
     const store = (await import("../esport-api/store.js")).default;
     accountStore.deletePlayer.mockResolvedValueOnce(true);
-    accountStore.deletePlayerData.mockImplementationOnce(async () => {
-      expect(store.removeAccountForUser).toHaveBeenCalledWith("u1", 42);
-      throw new Error("cleanup failed");
-    });
-    await expect(handleDeletePlayer({ playerId: 42 }, "u1")).rejects.toThrow("cleanup failed");
+    await expect(handleDeletePlayer({ playerId: 42 }, "u1")).resolves.toEqual({ ok: true, info: true });
+    expect(store.removeAccountForUser).toHaveBeenCalledWith("u1", 42);
     store.removeAccountForUser.mockClear();
     accountStore.deletePlayer.mockResolvedValueOnce(false);
     expect((await handleDeletePlayer({ playerId: 42 }, "u1")).ok).toBe(false);

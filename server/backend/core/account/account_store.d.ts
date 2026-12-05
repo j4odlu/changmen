@@ -22,7 +22,6 @@ export declare function syncPlayerDisplayName(playerId: unknown, platformName: u
 export declare function batchSyncPlayerDisplayNames(updates: unknown, ownerUserId: unknown): Promise<boolean>;
 export declare function saveUserLog(userId: unknown, title: unknown, data: unknown): Promise<unknown>;
 export declare function deletePlayer(playerId: unknown, description: unknown, ownerUserId: unknown): Promise<boolean>;
-export declare function deletePlayerData(playerId: unknown, userId: unknown): Promise<void>;
 export declare function removeAccountFromKv(): void;
 export declare function listMoneyLogs(playerId: unknown, pageIndex?: unknown, pageSize?: unknown, userId?: unknown): Promise<MoneyLogPage>;
 export declare function getMoneyLog(logId: unknown, userId: unknown): Promise<MoneyLogDto | null>;

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ snapshot: { existing: [], players: [] }, prepared: null }));
-const account = vi.hoisted(() => Object.fromEntries(["createTagPlatform", "listTagPlatforms", "updatePlayerBalance", "getPlayer", "deletePlayer", "deletePlayerData", "listMoneyLogs", "getMoneyLog", "saveMoneyLog", "deleteMoneyLog", "saveUserLog"].map(n => [n, vi.fn()])));
+const account = vi.hoisted(() => Object.fromEntries(["createTagPlatform", "listTagPlatforms", "updatePlayerBalance", "getPlayer", "deletePlayer", "listMoneyLogs", "getMoneyLog", "saveMoneyLog", "deleteMoneyLog", "saveUserLog"].map(n => [n, vi.fn()])));
 const db = vi.hoisted(() => ({ loadAccountsForUser: vi.fn(), listProfileRows: vi.fn(), saveAccountsTransactionForUser: vi.fn(), mutateAccountsForUser: vi.fn() }));
 const host = vi.hoisted(() => ({ removeAccountForUser: vi.fn(), isUserSettingKey: vi.fn(), setUserSetting: vi.fn(), getUserSetting: vi.fn(), getAccountsForUser: vi.fn() }));
 const orders = vi.hoisted(() => ({ listByPlayer: vi.fn(), saveOrder: vi.fn(), listUserProfitRank: vi.fn(), listByDatePage: vi.fn(), saveOrderBind: vi.fn(), rebindOrderLink: vi.fn(), scrubClientOrder: vi.fn(), toDateKey: vi.fn() }));
@@ -41,8 +41,28 @@ describe("client account service business boundaries", () => {
   it("retains finite-free balance conversion and the existing no-user lookup path", async () => {
     await service.handleUpdateBalance({ playerId: "7", balance: Infinity }, "u"); expect(account.updatePlayerBalance).toHaveBeenCalledWith("7", Infinity, "u"); ports.owned.mockClear(); account.getPlayer.mockResolvedValue({ id: 7 }); await service.handleUpdateBalance({ playerId: 7, balance: "9" }, ""); expect(ports.owned).not.toHaveBeenCalled(); expect(account.getPlayer).toHaveBeenCalledWith(7);
   });
-  it("removes a deleted account before asynchronous log cleanup and propagates cleanup errors", async () => {
-    account.deletePlayer.mockResolvedValue(true); const failure = Error("cleanup"); account.deletePlayerData.mockImplementation(async () => { expect(host.removeAccountForUser).toHaveBeenCalledWith("u", 7); throw failure; }); await expect(service.handleDeletePlayer({ playerId: 7 }, "u")).rejects.toBe(failure);
+  it("soft deletes only the owned account and retains financial history", async () => {
+    account.deletePlayer.mockResolvedValue(true);
+    expect(await service.handleDeletePlayer({ playerId: 7, description: "retire" }, "u")).toEqual({ ok: true, info: true });
+    expect(account.deletePlayer).toHaveBeenCalledWith(7, "retire", "u");
+    expect(host.removeAccountForUser).toHaveBeenCalledWith("u", 7);
+    expect(account.deleteMoneyLog).not.toHaveBeenCalled();
+    host.removeAccountForUser.mockClear();
+    const denied = { ok: false, msg: "not owned" };
+    ports.owned.mockResolvedValueOnce(denied);
+    expect(await service.handleDeletePlayer({ playerId: 7 }, "other")).toBe(denied);
+    expect(host.removeAccountForUser).not.toHaveBeenCalled();
+    expect(account.deletePlayer).toHaveBeenCalledTimes(1);
+  });
+  it("retains the active cache and financial history when soft deletion fails", async () => {
+    account.deletePlayer.mockResolvedValueOnce(false);
+    expect(await service.handleDeletePlayer({ playerId: 7 }, "u")).toEqual({ ok: false, msg: "player 不存在" });
+    expect(host.removeAccountForUser).not.toHaveBeenCalled();
+    const failure = new Error("database unavailable");
+    account.deletePlayer.mockRejectedValueOnce(failure);
+    await expect(service.handleDeletePlayer({ playerId: 7 }, "u")).rejects.toBe(failure);
+    expect(host.removeAccountForUser).not.toHaveBeenCalled();
+    expect(account.deleteMoneyLog).not.toHaveBeenCalled();
   });
   it("checks ownership before money log listing and saving, retaining casing aliases", async () => {
     await service.handleGetMoneyLogs({ playerId: 7, pageIndex: -1, pageSize: "2.5" }, "u"); expect(account.listMoneyLogs).toHaveBeenCalledWith(7, -1, 2.5, "u"); const body = { PlayerID: 7 }; account.saveMoneyLog.mockResolvedValue({ ID: 1 }); await service.handleSaveMoneyLog(body, "u"); expect(account.saveMoneyLog).toHaveBeenCalledWith(body, "u");

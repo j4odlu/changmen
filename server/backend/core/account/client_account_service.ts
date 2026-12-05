@@ -129,7 +129,7 @@ async function handleDeletePlayer(body: AccountServiceBody, userId: unknown): Pr
   if (ok) {
     if (userId)
       store.removeAccountForUser(userId, playerId);
-    await accountStore.deletePlayerData(playerId, userId);
+    // 账号软删除不撤销历史资金记录；被黑、充值和提现仍参与历史报表。
   }
   return ok ? { ok: true, info: true } : { ok: false, msg: "player 不存在" };
 }

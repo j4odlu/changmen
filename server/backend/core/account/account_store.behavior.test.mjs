@@ -68,8 +68,14 @@ describe("account store existing business boundaries", () => {
   it("keeps batch display count comparison and owner-first database argument order", async () => {
     const updates = []; for (const count of [0, 1, -1, "2", NaN]) { db.batchUpdatePlayerDisplayNames.mockResolvedValue(count); expect(await service.batchSyncPlayerDisplayNames(updates, "u")).toBe(count > 0); } expect(db.batchUpdatePlayerDisplayNames).toHaveBeenCalledWith("u", updates);
   });
-  it("retains soft delete boolean results and data deletion's void return", async () => {
-    for (const ok of [false, true, 2]) { db.softDeletePlayerRow.mockResolvedValue(ok); expect(await service.deletePlayer(7, " reason ", "u")).toBe(!!ok); } db.deleteMoneyLogsByPlayer.mockResolvedValue(99); expect(await service.deletePlayerData(7, "u")).toBeUndefined(); expect(db.deleteMoneyLogsByPlayer).toHaveBeenCalledWith(7, "u");
+  it("soft deletes accounts without clearing money logs or exposing account cleanup", async () => {
+    for (const ok of [false, true, 2]) {
+      db.softDeletePlayerRow.mockResolvedValue(ok);
+      expect(await service.deletePlayer(7, " reason ", "u")).toBe(!!ok);
+    }
+    expect(db.softDeletePlayerRow).toHaveBeenCalledWith(7, " reason ", "u");
+    expect(db.deleteMoneyLogsByPlayer).not.toHaveBeenCalled();
+    expect(Object.hasOwn(service, "deletePlayerData")).toBe(false);
   });
   it("projects money logs with both casing aliases and exact auto-withdraw rules", async () => {
     db.fetchMoneyLogById.mockResolvedValue({ id: "7", player_id: "8", type: "Withdraw", description: "5sec", money: "9", currency: "", is_auto: false, create_at: "10", updated_at: "raw" }); expect(await service.getMoneyLog(7, "u")).toMatchObject({ logId: 7, ID: 7, playerId: "8", PlayerID: "8", Money: 9, Currency: "", Description: "5sec", IsAuto: 1, CreateAt: 10, updatedAt: "raw" });

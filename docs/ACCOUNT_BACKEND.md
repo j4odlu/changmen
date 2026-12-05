@@ -59,7 +59,7 @@ orders / money_logs
 | `Client_CreateTagPlatform` | 当前用户下创建/复用/复活（本人软删）player，返回 `{ playerId, ... }`；他人占用（含已删）拒绝 |
 | `Client_GetData` / `SaveData` key=`ACCOUNT` | 读/写 **players**（组装/拆解线协议 JSON）；禁止空列表覆盖 |
 | `Client_UpdateBalance` | 仅本人 player |
-| `Client_DeletePlayer` | 软删 player + 从内存账号列表移除 |
+| `Client_DeletePlayer` | 软删 player + 从内存账号列表移除；保留被黑、充值、提现等资金记录及历史报表统计 |
 | `Client_SaveOrder` / `SaveMoneyLog` | 仅本人 player_id |
 
 ## 预测市场：仓位（买单）与减仓事件（`[changmen 扩展]`）

@@ -238,10 +238,6 @@ async function deletePlayer(playerId: unknown, description: unknown, ownerUserId
   return true;
 }
 
-async function deletePlayerData(playerId: unknown, userId: unknown): Promise<void> {
-  await sb.deleteMoneyLogsByPlayer(playerId, userId);
-}
-
 function removeAccountFromKv(): void {}
 
 function parseCreateAt(value: unknown): number {
@@ -412,7 +408,6 @@ export {
   createTagPlatform,
   deleteMoneyLog,
   deletePlayer,
-  deletePlayerData,
   ensureSeed,
   getAccountsFromKv,
   getMoneyLog,

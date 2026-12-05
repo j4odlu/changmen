@@ -18,6 +18,11 @@ import {
 import { schedulePendingVenueMakeUpResume } from "@/stores/betting/loseOrderPm";
 import { markSuccessfulBet, readUsedAccounts } from "@/stores/betting/successMarkers";
 import { consumeMakeUpQueue } from "@/stores/loseOrderStore";
+import type { LoseOrder } from "@/models/loseOrder";
+import { singleLegMakeupEnabled, sourceMode } from "@/extensions/singleLegMakeup/source";
+import { isSingleLegRateAtOdds } from "@/domain/betting/singleLegRate";
+import { filterMakeupOddsBandCandidates } from "@/extensions/arbBet/makeupOddsBand";
+import { resolvePlanCnyFromVenueStake } from "@changmen/venue-browser/adapter/adaptation";
 
 export interface LoseOrderTickContext {
   setMessage: (msg: string) => void;
@@ -33,6 +38,7 @@ export interface LoseOrderExecutionDependencies {
   passesMakeUpAccount: typeof passesMakeUpAccount;
   syncActiveBetMakeupAttempt: typeof syncActiveBetMakeupAttempt;
   scheduleArbFailAutoSellByLink: (linkId: number, setMessage: (msg: string) => void, reason: string) => void;
+  isSingleLegSourceCurrent?: (order: LoseOrder) => boolean;
 }
 
 /** [changmen 扩展] 原队列消费体，显式接收状态与边界回调；不改变候选、提交、确认或出队规则。 */
@@ -51,6 +57,9 @@ export async function runLoseOrderExecution(ctx: LoseOrderTickContext, deps: Los
   const orders = new Map(loseStore.orders);
 
   for (const [betId, order] of orders) {
+    const managed = order.singleLegSource !== undefined;
+    const managedReady = () => user.config.makeUp && !!sourceMode(order.linkId)
+      && singleLegMakeupEnabled(user.extensionPrefs, sourceMode(order.linkId)) && deps.isSingleLegSourceCurrent?.(order) === true;
     const ref = resolveLoseOrderBetRef(order, matchStore.matchs, betLookup);
     const resumed = schedulePendingVenueMakeUpResume({
       betId,
@@ -68,10 +77,12 @@ export async function runLoseOrderExecution(ctx: LoseOrderTickContext, deps: Los
     // PM/PF delayed 状态观察可以在 makeUp 关闭时运行；普通补单 POST 仍严格受 A8 开关门控。
     if (!config.makeUp)
       continue;
+    if (managed && !managedReady())
+      continue;
     if (!ref) {
       // [A8 可证实] `!ce||!ge` → Z.push(z) 出队（含 link 绑定）
       const consumed = consumeMakeUpQueue(loseStore, order, removeIds);
-      if (consumed && failSellOn && order.linkId) {
+      if (consumed && failSellOn && order.linkId && !managed) {
         abandonSellByBetId.set(betId, {
           linkId: order.linkId,
           reason: "补单目标已离盘",
@@ -82,7 +93,7 @@ export async function runLoseOrderExecution(ctx: LoseOrderTickContext, deps: Los
     const { match, bet } = ref;
 
     const bandPrefs = user.extensionPrefs?.makeupOddsBand;
-    const { useBand, candidates } = selectMakeUpCandidates({ order, bet, config, bandPrefs });
+    const { useBand, candidates } = selectMakeUpCandidates({ order, bet, config, bandPrefs, strictBand: managed });
 
     for (const item of candidates) {
       if (removeIds.has(betId) || loseStore.orders.get(betId) !== order)
@@ -100,7 +111,7 @@ export async function runLoseOrderExecution(ctx: LoseOrderTickContext, deps: Los
         item.type,
         stake,
         config.noSameProvider ? readUsedAccounts(bet.id, opponentSide(order.target)) : [],
-        acc => passesMakeUpAccount(acc, sideOdds, bet.id, order.target),
+        acc => passesMakeUpAccount(acc, sideOdds, bet.id, order.target) && (!managed || !isSingleLegRateAtOdds(acc, sideOdds)),
       );
       if (!account)
         continue;
@@ -118,7 +129,14 @@ export async function runLoseOrderExecution(ctx: LoseOrderTickContext, deps: Los
       if (!checked.data)
         continue;
 
-      if (!passesMakeUpPrecheck({ order, checked, account, sideOdds, useBand, bandPrefs }))
+      if (managed) {
+        const currentBand = user.extensionPrefs?.makeupOddsBand;
+        if (!managedReady() || !currentBand || isSingleLegRateAtOdds(account, Number(checked.newOdds || checked.odds)) || !filterMakeupOddsBandCandidates([checked],
+          option => Number(option.newOdds || option.odds), order.betOdds, currentBand,
+          { filledStake: order.betMoney, getMakeupStake: option => resolvePlanCnyFromVenueStake(account, option.betMoney) })?.length)
+          continue;
+      }
+      else if (!passesMakeUpPrecheck({ order, checked, account, sideOdds, useBand, bandPrefs }))
         continue;
 
       const waitSec = makeUpBetToastSeconds(config, account.provider);
@@ -139,7 +157,7 @@ export async function runLoseOrderExecution(ctx: LoseOrderTickContext, deps: Los
         // [A8 可证实] `else le||Z.push(z)`：null/undefined 出队；`{success:false}` 保留
         if (!result) {
           const consumed = consumeMakeUpQueue(loseStore, order, removeIds);
-          if (consumed && failSellOn && order.linkId) {
+          if (consumed && failSellOn && order.linkId && !managed) {
             abandonSellByBetId.set(betId, {
               linkId: order.linkId,
               reason: "补单请求失败",

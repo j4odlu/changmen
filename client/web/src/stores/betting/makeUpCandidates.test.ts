@@ -65,6 +65,14 @@ describe("selectMakeUpCandidates", () => {
     expect(order.getOdds).toHaveBeenCalledExactlyOnceWith(1.01);
   });
 
+  it("requires a calculable enabled band for tagged admission without changing ordinary fallback", () => {
+    const order = new LoseOrder({ target: "Home", betMoney: 100, betOdds: 1 });
+    const items = [item("A", 4)];
+    for (const bandPrefs of [undefined, { ...band, enabled: false }, band]) {
+      expect(selectMakeUpCandidates({ order, bet: { items }, config: { makeProfit: 1 }, bandPrefs, strictBand: true }).candidates).toEqual([]);
+    }
+  });
+
   it.each([band, profitBand])("manual tasks use the fixed floor and bypass $mode bands", (prefs) => {
     const result = select([2.05, 2.2, 2.1], prefs, { isCreateOrder: true, betOdds: 2.1 });
     expect(result).toMatchObject({ useBand: false, candidates: [result.items[1], result.items[2]] });

@@ -579,7 +579,7 @@ function orderLabel(run: ActiveBetRun, index: number): string {
             </div>
             <div class="active-bet-run__mode" :data-mode="activeBetRunMode(activeRun)">
               下单模式 · <strong>{{ activeBetRunModeLabel(activeRun) }}{{ activeGtc ? ' · PM GTC' : '' }}</strong>
-              <span v-if="activeBetRunMode(activeRun) === 'lowOddsSingle'">双腿预检，仅提交低赔腿；每盘口一次，不补单</span>
+              <span v-if="activeBetRunMode(activeRun) === 'lowOddsSingle'">双腿预检，仅提交低赔腿；每盘口一次{{ userStore.extensionPrefs?.lowOddsSingleMakeup ? '，成交后按上下沿补单' : '，不补单' }}</span>
               <span v-else-if="activeBetRunMode(activeRun) === 'obSingle'">双腿预检，仅提交 OB；对冲腿按配置跳过，不补单</span>
               <span v-else-if="activeBetRunMode(activeRun) === 'single9999'">只提交下单腿，9999 侧不下单</span>
             </div>

@@ -48,6 +48,8 @@ extensionPrefs.value.pmRayNoHedge ??= false;
 extensionPrefs.value.obSingleBetMoney ??= 0;
 extensionPrefs.value.lowOddsSingleHigherCProbabilityOnly ??= false;
 extensionPrefs.value.singleLeg9999MaxPerMap ??= 1;
+extensionPrefs.value.singleLeg9999Makeup ??= false;
+extensionPrefs.value.lowOddsSingleMakeup ??= false;
 extensionPrefs.value.singleLeg9999HigherCProbabilityOnly ??= false;
 extensionPrefs.value.pmFokPreflightMode ??= "legacy";
 if (!extensionPrefs.value.rayLateRejectAutoMakeup) {
@@ -126,7 +128,7 @@ async function save() {
         <div class="execution-mode__intro">
           <span class="execution-mode__name">Low Odds Single</span>
           <div class="execution-mode__rules" aria-label="LOS 提交规则">
-            <span>双腿预检</span><span>只下低赔腿</span><span>每盘口 1 次</span><span>不补单</span>
+            <span>双腿预检</span><span>只下低赔腿</span><span>每盘口 1 次</span><span>{{ extensionPrefs.lowOddsSingleMakeup ? '成交后按上下沿补单' : '不补单' }}</span>
           </div>
         </div>
         <div class="execution-mode__filter">
@@ -184,6 +186,19 @@ async function save() {
         </el-form-item>
       </el-form>
       <p class="extensions-tab__section-desc">开启后，自动套利、连线和机会通知排除 PM 与 RAY 互相对冲；两者仍可与其它场馆配对。默认关闭，已有订单和补单继续处理。</p>
+    </section>
+    <section class="extensions-tab__panel" aria-labelledby="single-leg-makeup-heading">
+      <h3 id="single-leg-makeup-heading" class="extensions-tab__heading">9999 / LOS 单边补单</h3>
+      <el-form label-position="left" label-width="210px">
+        <el-form-item label="9999 订单启用上下沿补单">
+          <el-switch v-model="extensionPrefs.singleLeg9999Makeup" aria-label="9999 订单启用上下沿补单" inline-prompt active-text="开" inactive-text="关" />
+        </el-form-item>
+        <el-form-item label="LOS 订单启用上下沿补单">
+          <el-switch v-model="extensionPrefs.lowOddsSingleMakeup" aria-label="LOS 订单启用上下沿补单" inline-prompt active-text="开" inactive-text="关" />
+        </el-form-item>
+      </el-form>
+      <p class="extensions-tab__section-desc">对当前已加载及后续成交的订单，突破上下沿后逐笔交给现有补单队列。同盘口按顺序处理，不覆盖已有补单；金额、账号比例、确认和取消沿用原补单规则。参数位于「参数配置 → 补单配置」，客户端须保持在线。</p>
+      <p v-if="(extensionPrefs.singleLeg9999Makeup || extensionPrefs.lowOddsSingleMakeup) && (!user.config.makeUp || !extensionPrefs.makeupOddsBand.enabled)" role="status">单边补单已暂停：请同时开启自动补单和补单上下沿。已提交订单仍继续确认。</p>
     </section>
     <section class="extensions-tab__panel single-leg-9999" aria-labelledby="single-leg-9999-heading">
       <h3 id="single-leg-9999-heading" class="extensions-tab__heading">9999 单边设置</h3>

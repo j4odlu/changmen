@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runArbBetRound } from "@/stores/betting/runArbBetRound";
 
 import { createDefaultUserConfig } from "@/types/userConfig";
+import { createDefaultExtensionPrefs } from "@/types/extensionPrefs";
 
 const config = createDefaultUserConfig();
+const extensionPrefs = createDefaultExtensionPrefs();
+const handoff = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/extensions/singleLegMakeup/handoff", () => ({ handoffSingleLegOrders: handoff }));
 const processLoseOrders = vi.fn(async () => {});
 const matchStoreState = {
   matchs: [] as { id: number; bets: { id: number }[] }[],
@@ -13,7 +17,7 @@ const loseOrders = new Map<number, { pendingVenueOrderId?: string; pendingRegula
 const runA8ArbRound = vi.fn(async () => {});
 
 vi.mock("@/stores/userStore", () => ({
-  useUserStore: () => ({ config }),
+  useUserStore: () => ({ config, extensionPrefs }),
 }));
 
 vi.mock("@/stores/matchStore", () => ({
@@ -53,6 +57,8 @@ vi.mock("@/stores/betting/pendingOrderBind", () => ({
 describe("runArbBetRound lose-order gate", () => {
   beforeEach(() => {
     Object.assign(config, createDefaultUserConfig());
+    Object.assign(extensionPrefs, createDefaultExtensionPrefs());
+    handoff.mockReset();
     loseOrders.clear();
     loseOrders.set(1, {});
     loseOrders.set(2, {});
@@ -70,6 +76,52 @@ describe("runArbBetRound lose-order gate", () => {
     peekPendingOrderBinds.mockReturnValue([{ linkId: 1 }]);
     await runArbBetRound({ setMessage: () => {}, processLoseOrders });
     expect(processPendingOrderBinds).toHaveBeenCalledOnce();
+  });
+
+  it("keeps default-off handoff outside the original round", async () => {
+    config.makeUp = true;
+    await runArbBetRound({ setMessage: vi.fn(), processLoseOrders });
+    expect(handoff).not.toHaveBeenCalled();
+    expect(processLoseOrders).toHaveBeenCalledOnce();
+  });
+
+  it("hands sources off after arb and consumes them through the original queue", async () => {
+    config.betting = true;
+    config.makeUp = true;
+    extensionPrefs.singleLeg9999Makeup = true;
+    extensionPrefs.makeupOddsBand.enabled = true;
+    loseOrders.clear();
+    const events: string[] = [];
+    runA8ArbRound.mockImplementationOnce(async () => { events.push("arb"); });
+    handoff.mockImplementationOnce(async () => { events.push("handoff"); loseOrders.set(3, {}); });
+    processLoseOrders.mockImplementationOnce(async () => { events.push("makeup"); });
+    await runArbBetRound({ setMessage: vi.fn(), processLoseOrders });
+    expect(events).toEqual(["arb", "handoff", "makeup"]);
+  });
+
+  it("allows handoff into an empty queue with automatic betting disabled", async () => {
+    config.betting = false;
+    config.makeUp = true;
+    extensionPrefs.lowOddsSingleMakeup = true;
+    extensionPrefs.makeupOddsBand.enabled = true;
+    loseOrders.clear();
+    handoff.mockImplementationOnce(async () => { loseOrders.set(3, {}); });
+    await runArbBetRound({ setMessage: vi.fn(), processLoseOrders });
+    expect(handoff).toHaveBeenCalledOnce();
+    expect(runA8ArbRound).not.toHaveBeenCalled();
+    expect(processLoseOrders).toHaveBeenCalledOnce();
+  });
+
+  it("continues the original queue when source admission fails", async () => {
+    config.betting = false;
+    config.makeUp = true;
+    extensionPrefs.singleLeg9999Makeup = true;
+    extensionPrefs.makeupOddsBand.enabled = true;
+    handoff.mockRejectedValueOnce(new Error("registration failed"));
+    const setMessage = vi.fn();
+    await runArbBetRound({ setMessage, processLoseOrders });
+    expect(processLoseOrders).toHaveBeenCalledOnce();
+    expect(setMessage).toHaveBeenCalledWith("单边订单交接失败，原有补单继续处理");
   });
 
   it("补单关闭时仍收尾没有场馆 ID 的普通馆已受理回执", async () => {
@@ -223,6 +275,7 @@ describe("runArbBetRound lose-order gate", () => {
 describe("runArbBetRound betMoney (A8 rolls per bet in prepareArbAttempt)", () => {
   beforeEach(() => {
     Object.assign(config, createDefaultUserConfig());
+    Object.assign(extensionPrefs, createDefaultExtensionPrefs());
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     runA8ArbRound.mockClear();
   });

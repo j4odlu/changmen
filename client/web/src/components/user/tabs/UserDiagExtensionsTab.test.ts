@@ -121,6 +121,18 @@ afterEach(() => {
 });
 
 describe("PM arbitrage retirement and preflight settings", () => {
+  it("offers independent 9999 and LOS makeup switches in Extensions and explains the required band settings", async () => {
+    const html = await renderToString(createSSRApp(Tab));
+    expect(html).toContain("9999 / LOS 单边补单");
+    for (const label of ["9999 订单启用上下沿补单", "LOS 订单启用上下沿补单"]) {
+      expect(mocks.switches.get(label)).toMatchObject({ disabled: false, value: false });
+      mocks.switches.get(label)!.change(true);
+    }
+    expect(await renderToString(createSSRApp(Tab))).toContain("单边补单已暂停");
+    await mocks.buttons.get("保存")!();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(useUserStore().extensionPrefs).toMatchObject({ singleLeg9999Makeup: true, lowOddsSingleMakeup: true });
+  });
   it("allows PM/RAY exclusion to be enabled and saved from Extensions", async () => {
     const user = useUserStore();
     const html = await renderToString(createSSRApp(Tab));

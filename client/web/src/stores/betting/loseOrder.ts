@@ -7,6 +7,10 @@ import { runLoseOrderExecution } from "@/stores/betting/loseOrderExecution";
 import { useLoseOrderStore } from "@/stores/loseOrderStore";
 import { useMatchStore } from "@/stores/matchStore";
 import { useUserStore } from "@/stores/userStore";
+import { useOrderStore } from "@/stores/orderStore";
+import { singleLegPositions } from "@/runtime/singleLegStrategy";
+import { sourceKey, sourceStillCurrent } from "@/extensions/singleLegMakeup/source";
+import { isSourceBeingSold } from "@/extensions/singleLegMakeup/sourceActivity";
 
 export type { LoseOrderTickContext } from "@/stores/betting/loseOrderExecution";
 
@@ -47,5 +51,15 @@ export async function processLoseOrders(ctx: LoseOrderTickContext): Promise<void
     passesMakeUpAccount,
     syncActiveBetMakeupAttempt,
     scheduleArbFailAutoSellByLink,
+    isSingleLegSourceCurrent: (order) => {
+      if (!user.isLoggedIn || accountStore.adminWorkspacePreview) return false;
+      const owner = String(user.userId || "");
+      const sourceAccount = accountStore.findAccount(order.accountId);
+      if (!sourceAccount) return false;
+      const rows = [...useOrderStore().orders.values()].flat();
+      const source = rows.find(row => sourceKey(owner, row) === order.singleLegSource);
+      if (!source || source.PlayerID !== order.accountId || sourceAccount.provider !== source.Type || isSourceBeingSold(source)) return false;
+      return sourceStillCurrent(order, owner, rows, matchStore.matchs, new Set(singleLegPositions.value.map(row => sourceKey(owner, row))));
+    },
   });
 }

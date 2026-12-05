@@ -267,6 +267,9 @@ export interface ExtensionPrefs extends Record<string, unknown> {
    * 默认 1；独立于正 EV 同图次数。
    */
   singleLeg9999MaxPerMap: number;
+  /** [changmen 扩展] 已有及新增单边订单按上下沿补对侧；独立于首笔执行模式。 */
+  singleLeg9999Makeup: boolean;
+  lowOddsSingleMakeup: boolean;
   /** 利润达阈值时放大下注金额 */
   stakeScaleByProfit: StakeScaleByProfitPrefs;
   /** 套利失败敞口：自动卖掉已成交的 PM/PF 腿 */
@@ -432,6 +435,8 @@ export function createDefaultExtensionPrefs(): ExtensionPrefs {
     singleLeg9999UseValueBetMoney: false,
     singleLeg9999HigherCProbabilityOnly: false,
     singleLeg9999MaxPerMap: 1,
+    singleLeg9999Makeup: false,
+    lowOddsSingleMakeup: false,
     stakeScaleByProfit: createDefaultStakeScaleByProfit(),
     arbFailAutoSell: createDefaultArbFailAutoSell(),
     rayLateRejectAutoMakeup: createDefaultRayLateRejectAutoMakeup(),
@@ -602,6 +607,8 @@ export function normalizeExtensionPrefs(raw: unknown): ExtensionPrefs {
     singleLeg9999UseValueBetMoney: row.singleLeg9999UseValueBetMoney === true,
     singleLeg9999HigherCProbabilityOnly: row.singleLeg9999HigherCProbabilityOnly === true,
     singleLeg9999MaxPerMap: normalizeValueBetCount(row.singleLeg9999MaxPerMap, 1),
+    singleLeg9999Makeup: row.singleLeg9999Makeup === true,
+    lowOddsSingleMakeup: row.lowOddsSingleMakeup === true,
     stakeScaleByProfit: normalizeStakeScaleByProfit(row.stakeScaleByProfit),
     arbFailAutoSell: normalizeArbFailAutoSell(row.arbFailAutoSell),
     rayLateRejectAutoMakeup: normalizeRayLateRejectAutoMakeup(row.rayLateRejectAutoMakeup),

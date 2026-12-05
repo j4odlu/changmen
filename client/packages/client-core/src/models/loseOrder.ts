@@ -26,6 +26,7 @@ function normalizeMakeupRuntimePhase(raw: unknown): MakeupRuntimePhase | undefin
 
 /** 对齐 A8 bundle `eb`（补单队列项） */
 export class LoseOrder implements LoseOrderRecord {
+  singleLegSource?: string;
   clientMarket?: OrderMarketIdentity;
   observation?: ObservationContext;
   pendingObservation?: ObservationContext;
@@ -62,6 +63,8 @@ export class LoseOrder implements LoseOrderRecord {
     pendingPmOrderId?: string;
     pendingPmAccountId?: number;
   }) {
+    if (raw.singleLegSource !== undefined)
+      this.singleLegSource = typeof raw.singleLegSource === "string" ? raw.singleLegSource : "";
     this.clientMarket = normalizeOrderMarketIdentity(raw.clientMarket);
     this.observation = raw.observation ? { ...raw.observation } : undefined;
     this.pendingObservation = raw.pendingObservation ? { ...raw.pendingObservation } : undefined;
@@ -149,6 +152,7 @@ export class LoseOrder implements LoseOrderRecord {
 
   toJSON(): LoseOrderRecord {
     return {
+      ...(this.singleLegSource !== undefined ? { singleLegSource: this.singleLegSource } : {}),
       ...(this.clientMarket ? { clientMarket: { ...this.clientMarket } } : {}),
       ...(this.observation ? { observation: { ...this.observation } } : {}),
       ...(this.pendingObservation ? { pendingObservation: { ...this.pendingObservation } } : {}),

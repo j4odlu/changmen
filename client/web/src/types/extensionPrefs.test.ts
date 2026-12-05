@@ -47,6 +47,8 @@ const defaultPrefs = {
   singleLeg9999UseValueBetMoney: false,
   singleLeg9999HigherCProbabilityOnly: false,
   singleLeg9999MaxPerMap: 1,
+  singleLeg9999Makeup: false,
+  lowOddsSingleMakeup: false,
   stakeScaleByProfit: defaultStakeScale,
   arbFailAutoSell: { enabled: false },
   rayLateRejectAutoMakeup: { enabled: false },
@@ -67,6 +69,14 @@ const defaultPrefs = {
 };
 
 describe("extensionPrefs", () => {
+  it("round-trips independent default-off 9999 and LOS makeup switches as strict booleans", () => {
+    for (const field of ["singleLeg9999Makeup", "lowOddsSingleMakeup"] as const) {
+      expect(createDefaultExtensionPrefs()[field]).toBe(false);
+      for (const value of [undefined, false, null, 1, "true"]) expect(normalizeExtensionPrefs({ [field]: value })[field]).toBe(false);
+      const saved = serializeExtensionPrefsForSave({ ...createDefaultExtensionPrefs(), [field]: true });
+      expect(normalizeExtensionPrefs(JSON.parse(saved))[field]).toBe(true);
+    }
+  });
   it("persists PM/RAY exclusion with a default-off, strict boolean setting", () => {
     expect(createDefaultExtensionPrefs().pmRayNoHedge).toBe(false);
     for (const value of [undefined, null, false, "true", 1])

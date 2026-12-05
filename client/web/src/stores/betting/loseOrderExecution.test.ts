@@ -152,3 +152,63 @@ describe("lose-order execution with explicit state", () => {
     expect(betting).toHaveBeenCalledOnce();
   });
 });
+
+describe("tagged single-leg sources reuse the original queue executor", () => {
+  function managed() {
+    const state = setupPrecheck();
+    state.order.linkId = -1800000000000;
+    state.order.singleLegSource = JSON.stringify(["u", "OB", 1, "original"]);
+    state.deps.user.extensionPrefs.singleLeg9999Makeup = true;
+    state.deps.isSingleLegSourceCurrent = vi.fn(() => true);
+    return state;
+  }
+  beforeEach(() => { vi.clearAllMocks(); });
+  it("pauses tagged queues on their own switch, without affecting ordinary queues", async () => {
+    const { deps, betting } = managed();
+    deps.user.extensionPrefs.singleLeg9999Makeup = false;
+    await runLoseOrderExecution({ setMessage: vi.fn() }, deps); expect(betting).not.toHaveBeenCalled();
+    expect(deps.accountStore.getAccount).not.toHaveBeenCalled();
+    const ordinary = setupPrecheck();
+    await runLoseOrderExecution({ setMessage: vi.fn() }, ordinary.deps); expect(ordinary.betting).toHaveBeenCalledOnce();
+  });
+  it("still resumes accepted receipts before the managed-source gate", async () => {
+    const { deps, order, betting } = managed();
+    order.pendingVenueOrderId = "accepted";
+    deps.user.config.makeUp = false;
+    resume.mockReturnValueOnce("handled");
+    await runLoseOrderExecution({ setMessage: vi.fn() }, deps);
+    expect(resume).toHaveBeenCalledWith(expect.objectContaining({ order })); expect(betting).not.toHaveBeenCalled();
+  });
+  it("uses the old checkBetting and betting calls with unchanged amount/rate handling", async () => {
+    const { deps, account, checkBetting, betting } = managed();
+    await runLoseOrderExecution({ setMessage: vi.fn() }, deps);
+    expect(checkBetting.mock.calls[0]).toHaveLength(2);
+    expect(betting).toHaveBeenCalledWith(account, await checkBetting.mock.results[0]!.value, 10, { linkId: -1800000000000 });
+  });
+  it("rechecks disabled bands, source changes and replacement prefs before POST", async () => {
+    for (const change of [
+      (deps: LoseOrderExecutionDependencies) => { deps.user.extensionPrefs.makeupOddsBand.enabled = false; },
+      (deps: LoseOrderExecutionDependencies) => { deps.isSingleLegSourceCurrent = () => false; },
+      (deps: LoseOrderExecutionDependencies) => { deps.user.extensionPrefs = { ...deps.user.extensionPrefs, singleLeg9999Makeup: false }; },
+    ]) {
+      const { deps, checkBetting, betting } = managed();
+      checkBetting.mockImplementation(async (_a, option) => { change(deps); return Object.assign(option, { data: {} }); });
+      await runLoseOrderExecution({ setMessage: vi.fn() }, deps); expect(betting).not.toHaveBeenCalled();
+    }
+  });
+  it("excludes 9999 precheck accounts only for tagged orders", async () => {
+    const tagged = managed();
+    await runLoseOrderExecution({ setMessage: vi.fn() }, tagged.deps);
+    const special = new PlatformAccount({ accountId: 9, provider: "OB", rateConfig: [{ minOdds: 0, maxOdds: 0, rate: 9999 }] });
+    const filter = vi.mocked(tagged.deps.accountStore.getAccount).mock.calls[0]![3]!;
+    expect(filter(special)).toBe(false);
+    const ordinary = setupPrecheck(); await runLoseOrderExecution({ setMessage: vi.fn() }, ordinary.deps);
+    expect(vi.mocked(ordinary.deps.accountStore.getAccount).mock.calls[0]![3]!(special)).toBe(true);
+  });
+  it("revalidates an odds-factor quote entering the waiting band", async () => {
+    const { deps, checkBetting, betting } = managed();
+    deps.user.extensionPrefs.makeupOddsBand.mode = "oddsFactor";
+    checkBetting.mockImplementation(async (_a, option) => Object.assign(option, { data: {}, odds: 2 }));
+    await runLoseOrderExecution({ setMessage: vi.fn() }, deps); expect(betting).not.toHaveBeenCalled();
+  });
+});

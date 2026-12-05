@@ -4,6 +4,8 @@ import type { BetSide } from "../models/match";
 
 /** 对齐 A8 bundle `eb` 持久化形状 */
 export interface LoseOrderRecord {
+  /** [changmen 扩展] 9999/LOS 原单交接标记；缺省完全沿用普通补单。 */
+  singleLegSource?: string;
   clientMarket?: OrderMarketIdentity;
   /** [changmen 扩展] 只保留旁路元数据，业务队列仍按 betId 索引。 */
   observation?: ObservationContext;

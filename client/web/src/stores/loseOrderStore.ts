@@ -306,7 +306,7 @@ export const useLoseOrderStore = defineStore("loseorder", {
         .then(({ useActiveBetRunStore }) => useActiveBetRunStore().removeRun(betId))
         .catch(() => {});
       // 仅扩展开启时减仓；关闭时与改前「只出队」一致
-      if (linkId) {
+      if (linkId && existing.singleLegSource === undefined) {
         void import("@/stores/userStore")
           .then(({ useUserStore }) => {
             if (useUserStore().extensionPrefs?.arbFailAutoSell?.enabled !== true)
@@ -332,7 +332,7 @@ export const useLoseOrderStore = defineStore("loseorder", {
         if (!active.has(betId) && !existing.pendingVenueOrderId && !existing.pendingRegularReceipt) {
           const linkId = Number(existing.linkId) || 0;
           this.removeOrder(betId);
-          if (linkId) {
+          if (linkId && existing.singleLegSource === undefined) {
             void import("@/stores/userStore")
               .then(({ useUserStore }) => {
                 if (useUserStore().extensionPrefs?.arbFailAutoSell?.enabled !== true)

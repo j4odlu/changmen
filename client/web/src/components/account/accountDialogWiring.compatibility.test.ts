@@ -21,9 +21,9 @@ import { originalAccountDialog } from "./__tests__/accountEditOriginal";
 import type { AccountEditFormState } from "./accountEditFormState";
 
 const m = vi.hoisted(() => ({ trace: [] as unknown[], member: "member-one", signer: vi.fn(), derive: vi.fn(), creds: vi.fn(),
-  message: vi.fn(), load: vi.fn(), adapter: vi.fn(), vaultWrite: vi.fn() }));
+  message: vi.fn(), load: vi.fn(), adapter: vi.fn(), vaultWrite: vi.fn(), confirm: vi.fn(), deleteAccount: vi.fn() }));
 vi.mock("element-plus", () => ({ ElMessage: Object.assign((value: unknown) => m.message(value), { success: m.message, error: m.message }),
-  ElLoading: { service: () => ({ close: () => {} }) } }));
+  ElMessageBox: { confirm: m.confirm }, ElLoading: { service: () => ({ close: () => {} }) } }));
 vi.mock("@changmen/venue-browser/polymarket", () => ({ normalizePolymarketPrivateKey: (key: string) => key,
   resolvePolymarketSignerAddress: m.signer, resolvePolymarketDepositWalletFromPrivateKey: m.derive,
   createOrDerivePolymarketApiCreds: m.creds, fetchPolymarketRelayerStatus: async () => ({ configured: true }), preparePolymarketWallet: async () => ({ ok: true }) }));
@@ -65,6 +65,8 @@ interface DialogState {
   obTokenTab: vue.Ref<string>;
   pasteRaw: vue.Ref<string>;
   saving: vue.Ref<boolean>;
+  canDelete: vue.ComputedRef<boolean>;
+  confirmRemove: () => Promise<void>;
   gameShow: vue.Ref<boolean>;
   save: () => Promise<void>;
   applyPaste: () => Promise<void>;
@@ -73,6 +75,8 @@ interface DialogState {
 const scopes: vue.EffectScope[] = [];
 beforeEach(() => {
   vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(1790000000000);
+  m.confirm.mockReset().mockResolvedValue("confirm");
+  m.deleteAccount.mockReset().mockResolvedValue(undefined);
   m.signer.mockResolvedValue("0x" + "1".repeat(40)); m.derive.mockResolvedValue({ walletAddress: "0x" + "1".repeat(40), funder: "0x" + "2".repeat(40) });
   m.creds.mockResolvedValue({ signerAddress: "0x" + "1".repeat(40), apiCreds: { apiKey: "api", secret: "synthetic", passphrase: "synthetic" } });
   m.adapter.mockReturnValue({ provider: { getBalance: async () => ({ balance: 30, currency: "CNY", venueMemberId: "member-one", venueAccountName: "Venue" }) } });
@@ -88,6 +92,7 @@ async function setup(old: boolean, provider: model.PlatformAccount["provider"], 
   const props = vue.reactive({ open: false, account: editing ? account : undefined, readonly: false });
   const user = vue.reactive({ userId: 1, proxyList: [], loadExtras: async () => { trace.push("extras"); } });
   const store = vue.reactive({ accounts: editing ? [account] : [], tagPlatforms: [],
+    deleteAccount: m.deleteAccount,
     loadTagPlatforms: async () => { trace.push("platforms"); },
     saveAccounts: async () => { trace.push("save-accounts"); }, saveSportAccount: async () => {},
     refreshBalance: async () => { trace.push("refresh-balance"); }, updateVenueOrders: async () => { trace.push("refresh-orders"); },
@@ -154,4 +159,85 @@ test.each([false, true])("compiled OB workspace route and paste wiring are prese
     return json({ form: state.form, tab: state.obTokenTab.value, trace });
   }
   expect(await exercise(false)).toEqual(await exercise(true));
+});
+
+test("edit deletion confirms and deletes the stored account without saving pending form edits", async () => {
+  const { state, trace, props } = await setup(false, "Stake", true);
+  state.form.playerName = "Unsaved edit";
+  expect(state.canDelete.value).toBe(true);
+  await state.confirmRemove();
+  expect(m.confirm).toHaveBeenCalledOnce();
+  expect(m.deleteAccount).toHaveBeenCalledExactlyOnceWith(9);
+  expect(trace).toContainEqual(["emit", "close"]);
+  expect(trace).not.toContain("save-accounts");
+  expect(props.open).toBe(false);
+  expect(state.saving.value).toBe(false);
+});
+
+test("cancelling deletion preserves the account and edit dialog", async () => {
+  const { state, trace, props } = await setup(false, "Stake", true);
+  m.confirm.mockRejectedValueOnce("cancel");
+  await state.confirmRemove();
+  expect(m.deleteAccount).not.toHaveBeenCalled();
+  expect(trace).not.toContainEqual(["emit", "close"]);
+  expect(m.message).not.toHaveBeenCalled();
+  expect(props.open).toBe(true);
+  expect(state.saving.value).toBe(false);
+});
+
+test("deletion errors leave the dialog open and allow retry", async () => {
+  const { state, trace, props } = await setup(false, "Stake", true);
+  m.deleteAccount.mockRejectedValueOnce(new Error("Delete failed"));
+  await state.confirmRemove();
+  expect(trace).toContainEqual(["message", "Delete failed"]);
+  expect(props.open).toBe(true);
+  expect(state.saving.value).toBe(false);
+  await state.confirmRemove();
+  expect(m.deleteAccount).toHaveBeenCalledTimes(2);
+  expect(props.open).toBe(false);
+});
+
+test("new accounts and readonly/admin previews cannot delete accounts", async () => {
+  const created = await setup(false, "Stake", false);
+  expect(created.state.canDelete.value).toBe(false);
+  await created.state.confirmRemove();
+  const { state, props } = await setup(false, "Stake", true);
+  for (const restricted of [{ readonly: true }, { previewForm: state.form }, { adminTargetUserId: "other-user" }, { open: false }]) {
+    Object.assign(props, { readonly: false, previewForm: undefined, adminTargetUserId: undefined, open: true }, restricted);
+    expect(state.canDelete.value).toBe(false);
+    await state.confirmRemove();
+  }
+  expect(m.confirm).not.toHaveBeenCalled();
+  expect(m.deleteAccount).not.toHaveBeenCalled();
+});
+
+test("pending confirmation prevents duplicate deletion and saving, and ignores a changed edit target", async () => {
+  const { state, props } = await setup(false, "Stake", true);
+  let confirm!: (result: string) => void;
+  m.confirm.mockImplementationOnce(() => new Promise<string>(resolve => { confirm = resolve; }));
+  const pending = state.confirmRemove();
+  await state.confirmRemove();
+  await state.save();
+  expect(m.confirm).toHaveBeenCalledOnce();
+  props.account = new model.PlatformAccount({ accountId: 10, provider: "Stake", playerName: "Other" });
+  confirm("confirm");
+  await pending;
+  expect(m.deleteAccount).not.toHaveBeenCalled();
+  expect(props.open).toBe(true);
+  expect(state.saving.value).toBe(false);
+});
+
+test("deleting an account does not close a different edit dialog opened while the request was pending", async () => {
+  const { state, props, trace } = await setup(false, "Stake", true);
+  let finish!: () => void;
+  m.deleteAccount.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  const pending = state.confirmRemove();
+  for (let i = 0; i < 10 && !finish; i++) await Promise.resolve();
+  expect(m.deleteAccount).toHaveBeenCalledExactlyOnceWith(9);
+  props.account = new model.PlatformAccount({ accountId: 10, provider: "Stake", playerName: "Other" });
+  finish();
+  await pending;
+  expect(m.deleteAccount).toHaveBeenCalledExactlyOnceWith(9);
+  expect(trace).not.toContainEqual(["emit", "close"]);
+  expect(props.open).toBe(true);
 });

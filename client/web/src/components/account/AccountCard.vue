@@ -62,7 +62,7 @@ const shownBalanceTitle = computed(() => {
   return undefined;
 });
 
-const emit = defineEmits<{ refresh: []; edit: []; money: []; remove: [] }>();
+const emit = defineEmits<{ refresh: []; edit: []; money: [] }>();
 
 async function promptPmVaultUnlock() {
   if (!pmNeedsUnlock.value || props.preview)
@@ -101,20 +101,6 @@ async function showPause(reason: string | false) {
   if (!reason)
     return;
   await ElMessageBox.alert(String(reason), "暂停原因");
-}
-
-async function confirmRemove() {
-  try {
-    await ElMessageBox.confirm("确认要删除账号吗？", "注销", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning",
-    });
-    emit("remove");
-  }
-  catch {
-    /* cancelled */
-  }
 }
 
 </script>
@@ -191,13 +177,6 @@ async function confirmRemove() {
         size="small"
         class="iconfont-base-edit"
         @click="emit('edit')"
-      />
-      <el-button
-        title="注销"
-        size="small"
-        class="am-icon-power-off"
-        :disabled="preview"
-        @click="confirmRemove"
       />
       <el-button
         v-if="account.isPause()"

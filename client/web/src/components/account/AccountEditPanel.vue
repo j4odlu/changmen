@@ -139,7 +139,7 @@ function unlockRate() {
             </template>
           </el-input>
         </el-col>
-        <el-col :span="8">
+        <el-col :span="8" class="account-edit-panel__account-actions">
           <el-switch
             v-model="form.pause"
             size="large"
@@ -149,6 +149,7 @@ function unlockRate() {
             style="height: 24px; --el-switch-on-color: #f56c6c"
             :disabled="fieldDisabled()"
           />
+          <slot name="after-pause" />
         </el-col>
       </el-row>
     </el-form-item>
@@ -609,6 +610,13 @@ function unlockRate() {
 </template>
 
 <style scoped>
+.account-edit-panel__account-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .account-edit-panel__columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

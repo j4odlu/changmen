@@ -34,9 +34,6 @@ async function refreshOne(account: PlatformAccount) {
   }
 }
 
-async function removeAccount(account: PlatformAccount) {
-  await accountStore.deleteAccount(account.accountId);
-}
 </script>
 
 <template>
@@ -50,7 +47,6 @@ async function removeAccount(account: PlatformAccount) {
       @refresh="refreshOne(acc)"
       @edit="accountStore.openEditAccount(acc)"
       @money="openMoney(acc)"
-      @remove="removeAccount(acc)"
     />
 
     <MoneyLogDialog

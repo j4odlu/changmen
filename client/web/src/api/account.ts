@@ -90,7 +90,7 @@ export async function refreshPfBalance(
 }
 
 export async function deletePlayer(playerId: number, description = "") {
-  await post<unknown>("Client_DeletePlayer", { playerId, description });
+  unwrap(await post<unknown>("Client_DeletePlayer", { playerId, description }));
 }
 
 export async function saveMoneyLog(body: Record<string, unknown>) {

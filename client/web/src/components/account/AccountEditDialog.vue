@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AccountEditFormState } from "@/components/account/accountEditFormState";
 import { resolveAccountMultiply } from "@changmen/shared/account_multiply";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { storeToRefs } from "pinia";
 import { computed, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -31,6 +32,39 @@ const { proxyList } = storeToRefs(userStore);
 const { tagPlatforms } = storeToRefs(accountStore);
 
 const saving = ref(false);
+const canDelete = computed(() => Boolean(
+  props.open && props.account?.accountId && !props.readonly && !props.previewForm && !props.adminTargetUserId,
+));
+
+async function confirmRemove() {
+  if (!canDelete.value || saving.value)
+    return;
+  const account = props.account!;
+  saving.value = true;
+  try {
+    try {
+      await ElMessageBox.confirm("确认要删除账号吗？", "删除账号", {
+        confirmButtonText: "删除账号",
+        cancelButtonText: "取消",
+        type: "warning",
+      });
+    }
+    catch {
+      return;
+    }
+    if (!canDelete.value || props.account !== account)
+      return;
+    await accountStore.deleteAccount(account.accountId);
+    if (props.open && props.account === account)
+      emit("close");
+  }
+  catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "删除账号失败，请重试");
+  }
+  finally {
+    saving.value = false;
+  }
+}
 
 /** 与 UserConfigDialog 一致：避免 v-model 与 @closed 竞态导致弹窗闪关 */
 const visible = computed({
@@ -326,6 +360,11 @@ function unlockRate() {
       @no-markup-change="onNoMarkupChange"
       @normalize-game-odds="normalizeGameOdds"
     >
+      <template v-if="canDelete" #after-pause>
+        <el-button type="danger" size="small" :disabled="saving" @click="confirmRemove">
+          删除账号
+        </el-button>
+      </template>
       <template v-if="form.provider === 'OB'" #token>
         <fieldset class="ob-token-fieldset">
           <legend>OB 账号凭证</legend>

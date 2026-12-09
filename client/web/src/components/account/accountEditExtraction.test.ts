@@ -6,10 +6,25 @@ import { expect, it } from "vitest";
 import { accountEditGroups, executableAccountSource, originalAccountDialog, originalAccountFunctions, originalAccountScript } from "./__tests__/accountEditOriginal";
 
 const { restorePmAccountConnectionSource } = createRequire(import.meta.url)(join(process.cwd(), "../../scripts/verification/pm-account-connection.mjs"));
-const read = (file: string): string => restorePmAccountConnectionSource("client/web/src/components/account/" + file,
-  // Exact import relocation only, so the original increment/hash proof still checks the complete body.
-  readFileSync(join(process.cwd(), "src/components/account", file), "utf8").replaceAll("\r\n", "\n")
-    .replaceAll('"@changmen/venue-browser/polymarket"', '"@changmen/venue-browser/adapter/polymarket"'));
+const deletionSlot = `      <template v-if="canDelete" #after-pause>
+        <el-button type="danger" size="small" :disabled="saving" @click="confirmRemove">
+          删除账号
+        </el-button>
+      </template>
+`;
+const readCurrent = (file: string) => readFileSync(join(process.cwd(), "src/components/account", file), "utf8").replaceAll("\r\n", "\n");
+const read = (file: string): string => {
+  let source = readCurrent(file);
+  if (file === "AccountEditDialog.vue") {
+    // Keep the historical extraction proof scoped to existing code. The new deletion
+    // handler is exercised through the compiled component in the wiring tests.
+    source = source.replace('import { ElMessage, ElMessageBox } from "element-plus";\n', "")
+      .replace(/\nconst canDelete = computed\([\s\S]*?\n}\n/, "\n")
+      .replace(deletionSlot, "");
+  }
+  return restorePmAccountConnectionSource("client/web/src/components/account/" + file,
+    source.replaceAll('"@changmen/venue-browser/polymarket"', '"@changmen/venue-browser/adapter/polymarket"'));
+};
 const tree = (source: string) => ts.createSourceFile("account.ts", source, ts.ScriptTarget.Latest, true);
 const undoAccess = (source: string) => source.replaceAll("ctx.form", "form");
 const undoCancel = (source: string) => source.replaceAll("polymarketEditor.cancelPending();",
@@ -49,7 +64,7 @@ it("preserves every wallet/OB state initializer and keeps counters within each e
   }
 });
 
-it("preserves remaining handlers, all four watcher positions/options, prop schema and the entire template/styles", () => {
+it("preserves existing handlers, watchers, props and template/styles outside the new deletion slot", () => {
   const dialog = read("AccountEditDialog.vue"), script = dialog.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)![1];
   const next = tree(script), moved = new Set<string>(Object.values(accountEditGroups).flat());
   const functions = next.statements.filter(ts.isFunctionDeclaration);
@@ -72,4 +87,13 @@ it("preserves remaining handlers, all four watcher positions/options, prop schem
   };
   expect(printSchema(nextSchema)).toBe(printSchema(schema));
   expect(script).toContain("get form() { return form; }");
+});
+
+it("places the deletion slot immediately after the pause switch and removes the card deletion entry", () => {
+  const panel = read("AccountEditPanel.vue");
+  expect(readCurrent("AccountEditDialog.vue")).toContain(deletionSlot);
+  expect(panel).toMatch(/v-model="form\.pause"[\s\S]*?\/\>\s*<slot name="after-pause" \/>/);
+  expect(read("AccountCard.vue")).not.toContain("confirmRemove");
+  expect(read("AccountCard.vue")).not.toContain('title="注销"');
+  expect(read("AccountBar.vue")).not.toContain("@remove");
 });

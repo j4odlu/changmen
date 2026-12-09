@@ -27,6 +27,8 @@ export interface PlayerAccountPatch {
 import { buildVenueAccountKeyFromRecord } from "./venue_account_key.js";
 
 const STRUCTURED_KEYS = new Set([
+  // Server-owned deletion metadata is never accepted from ACCOUNT payloads.
+  "_deletion",
   "accountId",
   "AccountId",
   "platformId",

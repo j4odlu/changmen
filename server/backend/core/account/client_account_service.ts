@@ -10,7 +10,7 @@ type AccountMutation = (userId: unknown, ids: number[], transform: (snapshot: Ac
 
 import { isVenueAccountKeyUniqueViolation, VenueAccountKeyConflictError } from "@changmen/db/venue_account_key.js";
 import { normalizeAccountMultiplyField, preserveStoredAccountMultiply } from "@changmen/shared/account_multiply";
-import { canCreateLossRecord, lossRecordRestrictionMessage } from "@changmen/shared/money_log_config";
+import { canCreateLossRecord, isValidLossAmount, lossRecordRestrictionMessage } from "@changmen/shared/money_log_config";
 import { saveObservationBatch } from "../admin_tools/order_observation.js";
 import * as dbStore from "../db/store.js";
 import store from "../esport-api/store.js";
@@ -126,7 +126,7 @@ async function handleDeletePlayer(body: AccountServiceBody, userId: unknown): Pr
   const owned = await assertPlayerOwnedByUser(playerId, userId);
   if (!owned.ok)
     return owned;
-  const ok = await accountStore.deletePlayer(playerId, body.description || "", userId);
+  const ok = await accountStore.deletePlayer(playerId, body.description || "正常删除", userId);
   if (ok) {
     if (userId)
       store.removeAccountForUser(userId, playerId);
@@ -178,10 +178,17 @@ async function handleSaveMoneyLog(body: AccountServiceBody, userId: unknown): Pr
   if (type === "Lose" && !existingLoss
     && !canCreateLossRecord(owned.player?.provider))
     return { ok: false, msg: lossRecordRestrictionMessage };
+  if (type === "Lose" && !isValidLossAmount(body.money ?? body.Money))
+    return { ok: false, msg: "被黑金额必须是大于 0 的有效数字" };
+  const deleteAccount = body.deleteAccountAfterSave === true || body.deleteAccountAfterSave === "true";
+  if (deleteAccount && (type !== "Lose" || logId))
+    return { ok: false, msg: "仅新增被黑记录可自动删除账号" };
   try {
     const row = await accountStore.saveMoneyLog(body, userId);
     if (!row)
       return { ok: false, msg: "保存失败" };
+    if (row.accountDeleted === true)
+      store.removeAccountForUser(userId, playerId);
     return { ok: true, info: row };
   }
   catch (error) {

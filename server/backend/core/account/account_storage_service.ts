@@ -3,6 +3,7 @@ import type { CreateTagOptions, CreatedTagPlayer, StoredPlayerDisplay, MoneyLogD
 type StorageRow = Record<string, unknown>;
 
 import * as sb from "@changmen/db";
+import { isValidLossAmount } from "@changmen/shared/money_log_config";
 import {
   VenueAccountKeyConflictError,
   buildVenueAccountKey,
@@ -336,6 +337,8 @@ async function getMoneyLog(logId: unknown, userId: unknown): Promise<MoneyLogDto
 async function saveMoneyLog(payload: StorageRow, userId: unknown): Promise<MoneyLogDto | null> {
   const logId = Number(payload.logId ?? payload.ID) || 0;
   const type = payload.type ?? payload.Type ?? "Recharge";
+  if (type === "Lose" && !isValidLossAmount(payload.money ?? payload.Money))
+    throw new Error("被黑金额必须是大于 0 的有效数字");
   const description = payload.description ?? payload.Description ?? "";
   const row = {
     id: logId > 0 ? logId : undefined,
@@ -349,9 +352,12 @@ async function saveMoneyLog(payload: StorageRow, userId: unknown): Promise<Money
     create_at: parseCreateAt(payload.createAt ?? payload.CreateAt),
   };
   const saved = type === "Lose"
-    ? await sb.saveMoneyLogWithEvidence(row, payload.evidenceDataUrl)
+    ? await sb.saveMoneyLogWithEvidence(row, payload.evidenceDataUrl, {
+        deleteAccount: payload.deleteAccountAfterSave === true || payload.deleteAccountAfterSave === "true",
+      })
     : await sb.upsertMoneyLog(row);
-  return dbRowToMoneyLog(saved);
+  const result = dbRowToMoneyLog(saved);
+  return result && saved?.accountDeleted === true ? { ...result, accountDeleted: true } : result;
 }
 
 async function deleteMoneyLog(logId: unknown, userId: unknown): Promise<unknown> {

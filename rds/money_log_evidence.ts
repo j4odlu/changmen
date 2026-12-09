@@ -2,6 +2,7 @@
 import type { MoneyLogRow } from "./money_log_persistence.ts";
 import { upsertMoneyLog } from "./money_log_persistence.ts";
 import { getPgPool } from "./rds/common.js";
+import { isValidLossAmount } from "@changmen/shared/money_log_config";
 
 export const MONEY_EVIDENCE_MAX_BYTES = 1024 * 1024;
 
@@ -31,8 +32,13 @@ export function parseMoneyLogEvidence(value: unknown): { mime: string; image: Bu
   return { mime: match[1], image };
 }
 
-/** Row and screenshot commit together. Existing evidence can be kept, never cleared by omission. */
-export async function saveMoneyLogWithEvidence(row: MoneyLogRow, value: unknown): Promise<MoneyLogRow> {
+/** Row, screenshot and new-loss account soft deletion commit together. */
+export async function saveMoneyLogWithEvidence(row: MoneyLogRow, value: unknown, options: { deleteAccount?: boolean } = {}): Promise<MoneyLogRow> {
+  const deleteAccount = options.deleteAccount === true;
+  if (String(row.type) === "Lose" && !isValidLossAmount(row.money))
+    throw new Error("被黑金额必须是大于 0 的有效数字");
+  if (deleteAccount && (Number(row.id) || String(row.type) !== "Lose"))
+    throw new Error("仅新增被黑记录可自动删除账号");
   const evidence = parseMoneyLogEvidence(value);
   const pool = getPgPool();
   if (!pool)
@@ -59,8 +65,18 @@ export async function saveMoneyLogWithEvidence(row: MoneyLogRow, value: unknown)
         VALUES($1,$2,$3,$4,$4) ON CONFLICT(log_id) DO UPDATE
         SET mime=EXCLUDED.mime,image=EXCLUDED.image,updated_at=EXCLUDED.updated_at`, [saved.id, evidence.mime, evidence.image, Date.now()]);
     }
+    if (deleteAccount) {
+      const deleted = await client.query(`UPDATE players
+        SET deleted_at=$2, updated_at=$2, delete_description=$3,
+          account_data=COALESCE(account_data, '{}'::jsonb)
+            || jsonb_build_object('_deletion', jsonb_build_object('kind', 'loss', 'at', $2::bigint))
+        WHERE id=$1 AND owner_user_id=$4::uuid AND deleted_at IS NULL
+        RETURNING id`, [Number(row.player_id), Date.now(), "账户被黑", row.user_id]);
+      if (!deleted.rows.length)
+        throw new Error("账号不存在、已删除或不属于当前用户，未保存被黑记录");
+    }
     await client.query("COMMIT");
-    return saved;
+    return { ...saved, accountDeleted: deleteAccount };
   }
   catch (error) {
     await client.query("ROLLBACK").catch(() => {});

@@ -16,6 +16,7 @@ import { lastLoginFieldsFromProfile } from "./user_login_meta.js";
 import { mapAdminOrderRow } from "./admin_orders.js";
 
 vi.mock("@changmen/db", () => ({
+  fetchDeletedAccountRecordsByOwner: vi.fn(async () => []),
   fetchOrdersAdminPage: vi.fn(async () => ({
     rows: [
       { id: 1, user_id: "u1", order_id: "o1", link: 0, create_at: new Date(2026, 5, 13, 1).getTime(), raw: {} },

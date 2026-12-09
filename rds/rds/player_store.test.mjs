@@ -5,6 +5,7 @@ import {
   batchUpdatePlayerDisplayNames,
   fetchBettingUserLogsInRange,
   fetchPlayersByIds,
+  fetchDeletedAccountRecordsByOwner,
   saveAccountRecordsForOwner,
 } from "./player_store.js";
 
@@ -19,6 +20,18 @@ describe("player_store batch SQL", () => {
   beforeEach(() => {
     queryMock.mockReset();
     queryMock.mockResolvedValue({ rows: [], rowCount: 1 });
+  });
+
+  it("projects the persisted deletion reason separately and overrides account-data notes", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [{ id: 7, provider: "OB", total_balance: 80, deleted_at: 100,
+      delete_description: "账户被黑", account_data: { description: "账户被黑", deletionType: "loss", _deletion: { kind: "manual", at: 100 } } }] });
+    const [row] = await fetchDeletedAccountRecordsByOwner("owner");
+    expect(row).toMatchObject({ accountId: 7, balance: 80, deletedAt: 100, deleteDescription: "账户被黑", deletionType: "manual" });
+  });
+  it("does not trust stale deletion metadata or standalone account-data type fields", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [{ id: 7, deleted_at: 101, delete_description: "账户被黑",
+      account_data: { deletionType: "loss", _deletion: { kind: "loss", at: 100 } } }] });
+    expect((await fetchDeletedAccountRecordsByOwner("owner"))[0].deletionType).toBeUndefined();
   });
 
   it("fetchPlayersByIds uses ANY($1::bigint[])", async () => {

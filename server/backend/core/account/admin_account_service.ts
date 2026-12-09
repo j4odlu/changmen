@@ -313,8 +313,14 @@ export async function getAdminUserConfigDetail(userId: unknown, caller: Permissi
     .filter(Boolean)
     .map(row => redactAdminConfigValue(row));
   const presence = resolvePresenceState(id, profile);
+  const deletedAccounts = await sb.fetchDeletedAccountRecordsByOwner(id) as unknown[];
 
   return {
+    // [changmen 扩展] 软删账号仅用于历史展示，不放回 ACCOUNT 工作区。
+    deletedAccounts: deletedAccounts
+      .map(sanitizeAccountForAdmin)
+      .filter((row): row is AdminAccount => row !== null)
+      .map(({ gateway, token, referer, userAgent, cookie, ...row }) => row),
     user: {
       id,
       userName: String(profile.user_name || ""),

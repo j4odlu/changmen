@@ -37,6 +37,7 @@ const infoOpen = ref(false);
 const evidenceLogId = ref<number | null>(null);
 const editLogId = ref<number | undefined>();
 const riskKey = ref(0);
+let deletedOnSave = false;
 
 const account = computed(() => accountStore.findAccount(props.accountId));
 const canCreateLoss = computed(() => canCreateLossRecord(account.value?.provider));
@@ -75,16 +76,23 @@ function sumMoney(rows: MoneyLogRow[], type: string) {
 
 const rechargeTotal = computed(() => sumMoney(allLogs.value, "Recharge"));
 const withdrawTotal = computed(() => sumMoney(allLogs.value, "Withdraw"));
+const displayBalance = computed(() => {
+  const value = account.value?.balance;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+});
 
 const accountProfit = computed(() => {
   const acc = account.value;
   if (!acc)
-    return 0;
+    return undefined;
   // PF：订单战绩，不走 A8「充提记录 − 授信 + 余额」
   if (isPredictFun.value)
     return Number(acc.totalProfit) || 0;
+  // [changmen 扩展] 未知余额不是零，不据此计算盈亏。
+  if (displayBalance.value === undefined)
+    return undefined;
   const balanceFx
-    = (acc.balance ?? 0) * getExchange(acc.currency ?? Currency.CNY);
+    = displayBalance.value * getExchange(acc.currency ?? Currency.CNY);
   return withdrawTotal.value - rechargeTotal.value + balanceFx - (acc.credit ?? 0);
 });
 
@@ -196,9 +204,22 @@ function editCredit() {
   void accountStore.saveAccounts();
 }
 
+function onInfoSaved(accountDeleted: boolean) {
+  deletedOnSave = accountDeleted;
+}
+
 async function onInfoClosed() {
   infoOpen.value = false;
   editLogId.value = undefined;
+  if (deletedOnSave) {
+    deletedOnSave = false;
+    ++loadSequence;
+    accountStore.accounts = accountStore.accounts.filter(acc => acc.accountId !== props.accountId);
+    visible.value = false;
+    emit("close");
+    await accountStore.loadAccounts();
+    return;
+  }
   await loadLogs(pageIndex.value);
   await accountStore.loadAccounts();
 }
@@ -236,14 +257,23 @@ async function onInfoClosed() {
         </el-col>
         <el-col :span="isPredictFun ? 8 : 5">
           <el-statistic
+            v-if="displayBalance !== undefined"
             title="当前余额"
-            :value="account.balance ?? 0"
+            :value="displayBalance"
             :precision="isPredictFun ? 2 : 0"
             :prefix="account.currency || (isPredictFun ? 'USDT' : 'CNY')"
           />
+          <div v-else class="money-unavailable">
+            <div class="el-statistic__head">当前余额</div>
+            <div class="money-unavailable__value">余额不可用</div>
+          </div>
         </el-col>
         <el-col v-if="!isPredictFun" :span="5">
-          <el-statistic title="账号盈亏" :value="accountProfit" :precision="0" prefix="￥" />
+          <el-statistic v-if="accountProfit !== undefined" title="账号盈亏" :value="accountProfit" :precision="0" prefix="￥" />
+          <div v-else class="money-unavailable">
+            <div class="el-statistic__head">账号盈亏</div>
+            <div class="money-unavailable__value">余额不可用，暂不计算</div>
+          </div>
         </el-col>
       </el-row>
       <el-row v-if="isPredictFun" class="pf-pnl">
@@ -357,6 +387,15 @@ async function onInfoClosed() {
     :player-id="accountId"
     :log-id="editLogId"
     :mode="infoMode"
+    @saved="onInfoSaved"
     @close="onInfoClosed"
   />
 </template>
+
+<style scoped>
+.money-unavailable__value {
+  color: var(--el-text-color-secondary);
+  font-size: 16px;
+  line-height: 1.5;
+}
+</style>

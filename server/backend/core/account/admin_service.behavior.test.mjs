@@ -49,6 +49,20 @@ describe("admin account coordinator existing behavior", () => {
   it("parses profile configuration and retains parse errors and redacted raw preferences", async () => {
     db.fetchProfilesAdmin.mockResolvedValue([profile({ preferences: { PROXY: '[{"password":"123456789"}]', broken: "[bad" } })]); const result = await service.getAdminUserConfigDetail(" u ", admin); expect(result.configs.preferences.PROXY[0].password.value).toBe("123***789"); expect(result.parseErrors.broken).toBeTruthy(); expect(result.raw.preferences.broken).toBe("[bad"); expect(cache.loadProfileById.mock.invocationCallOrder[0]).toBeLessThan(cache.loadAccountsForUser.mock.invocationCallOrder[0]);
   });
+  it("returns the user's deleted balance snapshots separately without credentials", async () => {
+    db.fetchDeletedAccountRecordsByOwner.mockResolvedValue([
+      account({ accountId: 8, balance: 0, credit: 999, deleted: true, deletedAt: 123, deleteDescription: "账户被黑", deletionType: "loss", token: "private-token" }),
+      account({ accountId: 9, balance: 42.75, deleted: true, deletedAt: 122 }),
+    ]);
+    const result = await service.getAdminUserConfigDetail("u", admin);
+    expect(db.fetchDeletedAccountRecordsByOwner).toHaveBeenCalledExactlyOnceWith("u");
+    expect(result.deletedAccounts).toMatchObject([
+      { accountId: 8, platform: "OB", platformName: "OB", playerName: "", balance: 0, currency: "CNY", deletedAt: 123, deleteDescription: "账户被黑", deletionType: "loss" },
+      { accountId: 9, platform: "OB", platformName: "OB", playerName: "", balance: 42.75, currency: "CNY", deletedAt: 122 },
+    ]);
+    expect(result.deletedAccounts.every(row => !("token" in row) && !("cookie" in row) && !("gateway" in row))).toBe(true);
+    expect(result.configs.ACCOUNT.map(row => row.accountId)).toEqual([7]);
+  });
   it("uses SQL totals for unrestricted dashboards and visible rank sums for leaders", async () => {
     expect(await service.getAdminDashboard("day", admin)).toMatchObject({ orderCount: 99, totalMoney: 88, totalBetMoney: 77 }); expect(await service.getAdminDashboard("day", leader)).toMatchObject({ orderCount: 2, totalMoney: 3, totalBetMoney: 5 }); expect(ports.rank).toHaveBeenCalledWith("day", { includeExcluded: true });
   });

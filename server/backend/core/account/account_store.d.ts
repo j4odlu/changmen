@@ -3,6 +3,7 @@ export interface CreateTagOptions { venueMemberId?: unknown; provider?: unknown 
 export interface CreatedTagPlayer { playerId: unknown; playerName: unknown; platformId: unknown; platformName: unknown; venueMemberId: unknown; provider: unknown }
 export interface StoredPlayerDisplay { id: unknown; ownerUserId: unknown; platformId: unknown; platformName: unknown; playerName: unknown; credit: unknown; totalBalance: unknown; createdAt: unknown; updatedAt: unknown }
 export interface MoneyLogDto {
+  accountDeleted?: boolean;
   logId: number; ID: number; playerId: unknown; PlayerID: unknown;
   type: unknown; Type: unknown; money: number; Money: number;
   currency: unknown; Currency: unknown; description: unknown; Description: unknown; Remark: unknown;

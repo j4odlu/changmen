@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { RiskTag } from "@/shared/moneyRisk";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { getPlayerOrder } from "@/api/chat";
 import { executeMoneyRisk } from "@/shared/moneyRisk";
 import { useAccountStore } from "@/stores/accountStore";
@@ -9,22 +8,20 @@ const props = defineProps<{
   playerId: number;
 }>();
 
-const tags = ref<RiskTag[]>([]);
+const accountStore = useAccountStore();
+const info = ref<Awaited<ReturnType<typeof getPlayerOrder>>>();
+const tags = computed(() => info.value ? executeMoneyRisk({
+  MoneyLog: info.value.logs ?? [],
+  Orders: info.value.orders ?? [],
+  Balance: accountStore.findAccount(props.playerId)?.balance,
+}) : []);
 
 onMounted(async () => {
   try {
-    const info = await getPlayerOrder({ playerId: props.playerId });
-    if (!info)
-      return;
-    const account = useAccountStore().findAccount(props.playerId);
-    tags.value = executeMoneyRisk({
-      MoneyLog: info.logs ?? [],
-      Orders: info.orders ?? [],
-      Balance: account?.balance ?? 0,
-    });
+    info.value = await getPlayerOrder({ playerId: props.playerId });
   }
   catch {
-    tags.value = [];
+    info.value = undefined;
   }
 });
 </script>

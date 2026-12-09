@@ -5,6 +5,8 @@ import { ElMessage } from "element-plus";
 import { getAdminUserConfigDetail } from "@/api/admin";
 import { ADMIN_SETTING_LABELS, BET_SORTING_LABELS } from "@/components/admin/adminSettingLabels";
 import UserWorkspacePreview from "@/components/admin/preview/UserWorkspacePreview.vue";
+import AccountCard from "@/components/account/AccountCard.vue";
+import { buildAdminDeletedAccountCategories } from "@/components/admin/adminAccountDisplay";
 
 const props = defineProps<{
   user: AdminUserRow;
@@ -14,6 +16,7 @@ const emit = defineEmits<{ viewOrders: [] }>();
 
 const configLoading = ref(false);
 const configDetail = ref<AdminUserConfigDetail | null>(null);
+const deletedAccountCategories = computed(() => buildAdminDeletedAccountCategories(configDetail.value?.deletedAccounts ?? []));
 
 const configGroups = computed(() => {
   const detail = configDetail.value;
@@ -384,6 +387,31 @@ onMounted(() => {
         <el-empty v-else-if="!configLoading" description="暂无配置快照" />
       </section>
     </aside>
+    <section v-loading="configLoading" class="admin-user-detail-combo__deleted">
+      <div class="admin-config-audit__toolbar">
+        <div>
+          <h3>已删除操盘账号（{{ configDetail?.deletedAccounts?.length ?? 0 }}）</h3>
+          <p>显示删除前最后保存的余额。</p>
+        </div>
+        <el-button size="small" @click="loadConfigDetail(true)">刷新</el-button>
+      </div>
+      <div v-if="deletedAccountCategories.length">
+        <section v-for="category in deletedAccountCategories" :key="category.label" class="admin-deleted-accounts__category">
+          <h4><el-tag :type="category.type">{{ category.label }}</el-tag>（{{ category.count }}）</h4>
+          <section v-for="group in category.months" :key="group.month" class="admin-deleted-accounts__month">
+            <h5>{{ group.month }}（{{ group.cards.length }}）</h5>
+            <div class="providers flex flex-wrap admin-deleted-accounts">
+              <div v-for="card in group.cards" :key="card.account.accountId" class="admin-deleted-accounts__item">
+                <AccountCard :account="card.account" readonly preview />
+                <p>删除于 {{ card.deletedAt ? new Date(card.deletedAt).toLocaleString() : '—' }}</p>
+              </div>
+            </div>
+          </section>
+        </section>
+      </div>
+      <el-empty v-else-if="configDetail" description="暂无已删除操盘账号" :image-size="56" />
+      <p v-else-if="!configLoading">已删除账号加载失败，请刷新重试。</p>
+    </section>
   </div>
 </template>
 
@@ -399,6 +427,42 @@ onMounted(() => {
 .admin-user-detail-combo__preview,
 .admin-user-detail-combo__audit {
   min-width: 0;
+}
+
+.admin-user-detail-combo__deleted {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.admin-deleted-accounts__item {
+  min-width: 0;
+}
+
+.admin-deleted-accounts__month {
+  margin-bottom: 16px;
+}
+
+.admin-deleted-accounts__category h4,
+.admin-deleted-accounts__month h5 {
+  margin: 0 0 8px;
+  color: var(--adm-text, #e2e8f0);
+  font-size: 13px;
+}
+
+.admin-deleted-accounts__item p {
+  margin: 4px 8px 12px;
+  color: var(--adm-text-muted, #94a3b8);
+  font-size: 12px;
+}
+
+.admin-deleted-accounts__category {
+  margin-bottom: 20px;
+}
+
+.admin-deleted-accounts :deep(.toolbar) {
+  display: none;
 }
 
 .admin-user-detail-combo__preview {

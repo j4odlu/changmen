@@ -71,10 +71,73 @@ await withTemporaryPostgres(async () => {
         const otherFundingType = type === "Recharge" ? "Withdraw" : "Recharge";
         assert.equal((await service.handleSaveMoneyLog({ ...input, logId: funding.info.ID, type: otherFundingType }, owner)).ok, true);
       }
-      const result = await service.handleSaveMoneyLog({ ...input, evidenceDataUrl: png }, owner);
+      await service.handleUpdateBalance({ playerId, balance: 123.45 }, owner);
+      const result = await service.handleSaveMoneyLog({ ...input, evidenceDataUrl: png, deleteAccountAfterSave: "true" }, owner);
       assert.equal(result.ok, true);
+      assert.equal(result.info.accountDeleted, true);
       logId = result.info.ID;
       assert.equal(await access.getUserMoneyLogEvidence(logId, owner), png);
+    });
+    await test("new losses soft delete the account, preserve its balance and history, and reject duplicate retries", async () => {
+      assert.equal(await db.fetchPlayerById(playerId), null);
+      const deleted = (await db.fetchDeletedAccountRecordsByOwner(owner)).find(row => row.accountId === playerId);
+      assert(deleted?.deletedAt);
+      assert.equal(deleted.balance, 123.45);
+      assert.equal(deleted.deleteDescription, "账户被黑");
+      assert.equal(deleted.deletionType, "loss");
+      const before = await db.fetchMoneyLogsByPlayer(playerId, owner);
+      assert.equal(before.length, 3);
+      assert.equal((await service.handleSaveMoneyLog({ ...input, evidenceDataUrl: png }, owner)).ok, false);
+      assert.deepEqual(await db.fetchMoneyLogsByPlayer(playerId, owner), before);
+      assert.equal(await access.getUserMoneyLogEvidence(logId, owner), png);
+      // Restore through the public create flow to continue testing edits of an active account.
+      const restored = await service.handleCreateTagPlatform({ platform: "evidence-test", playerName: "proof", provider: "OB", venueMemberId: "evidence-one" }, owner);
+      assert.equal(restored.ok, true);
+      assert.equal(Number(restored.info.playerId), playerId);
+      assert.equal(Object.hasOwn((await db.fetchPlayerById(playerId)).accountData, "_deletion"), false);
+    });
+    await test("legacy loss saves do not delete and invalid amounts cannot create records or delete accounts", async () => {
+      const created = await service.handleCreateTagPlatform({ platform: "compatibility", playerName: "legacy", provider: "OB", venueMemberId: "evidence-legacy" }, owner);
+      const id = Number(created.info.playerId);
+      const request = { ...input, playerId: id, evidenceDataUrl: png };
+      for (const money of ["abc", "12abc", "", null, true, 0, -1, Infinity]) {
+        assert.equal((await service.handleSaveMoneyLog({ ...request, money, deleteAccountAfterSave: "true" }, owner)).ok, false);
+        assert.equal((await db.fetchMoneyLogsByPlayer(id, owner)).length, 0);
+        assert(await db.fetchPlayerById(id));
+      }
+      const result = await service.handleSaveMoneyLog(request, owner);
+      assert.equal(result.ok, true);
+      assert.notEqual(result.info.accountDeleted, true);
+      assert(await db.fetchPlayerById(id));
+    });
+    await test("concurrent explicitly confirmed loss requests commit only one record and one deletion", async () => {
+      const created = await service.handleCreateTagPlatform({ platform: "concurrency", playerName: "race", provider: "OB", venueMemberId: "evidence-concurrent" }, owner);
+      const id = Number(created.info.playerId);
+      await pool.query(`CREATE FUNCTION delay_loss_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.1); RETURN NEW; END $$;
+        CREATE TRIGGER delay_loss_fixture BEFORE INSERT ON money_log_evidence FOR EACH ROW EXECUTE FUNCTION delay_loss_fixture()`);
+      try {
+        const request = { ...input, playerId: id, evidenceDataUrl: png, deleteAccountAfterSave: true };
+        const results = await Promise.all([service.handleSaveMoneyLog(request, owner), service.handleSaveMoneyLog(request, owner)]);
+        assert.equal(results.filter(row => row.ok && row.info.accountDeleted).length, 1);
+        assert.equal((await db.fetchMoneyLogsByPlayer(id, owner)).length, 1);
+        assert.equal(await db.fetchPlayerById(id), null);
+      }
+      finally { await pool.query("DROP TRIGGER delay_loss_fixture ON money_log_evidence; DROP FUNCTION delay_loss_fixture()"); }
+    });
+    await test("a deletion failure rolls back the new money row and screenshot and keeps the account active", async () => {
+      const before = await db.fetchMoneyLogsByPlayer(playerId, owner);
+      const evidenceBefore = (await pool.query("SELECT count(*)::int AS n FROM money_log_evidence")).rows[0].n;
+      await pool.query(`CREATE FUNCTION fail_loss_delete_fixture() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic loss deletion failure'; END $$;
+        CREATE TRIGGER fail_loss_delete_fixture BEFORE UPDATE OF deleted_at ON players FOR EACH ROW EXECUTE FUNCTION fail_loss_delete_fixture()`);
+      try {
+        const result = await service.handleSaveMoneyLog({ ...input, evidenceDataUrl: png, deleteAccountAfterSave: true }, owner);
+        assert.equal(result.ok, false);
+        assert.match(result.msg, /synthetic loss deletion failure/);
+        assert.deepEqual(await db.fetchMoneyLogsByPlayer(playerId, owner), before);
+        assert.equal((await pool.query("SELECT count(*)::int AS n FROM money_log_evidence")).rows[0].n, evidenceBefore);
+        assert(await db.fetchPlayerById(playerId));
+      }
+      finally { await pool.query("DROP TRIGGER fail_loss_delete_fixture ON players; DROP FUNCTION fail_loss_delete_fixture()"); }
     });
     await test("a failed screenshot update rolls back the money edit and retains the original screenshot", async () => {
       const before = await db.fetchMoneyLogById(logId, owner);
@@ -117,7 +180,10 @@ await withTemporaryPostgres(async () => {
       assert.equal((await service.handleSaveMoneyLog({ ...input, logId, playerId: otherAccount.info.playerId, evidenceDataUrl: png }, owner)).ok, false);
     });
     await test("soft deleting the account retains the screenshot along with its money record", async () => {
-      assert.equal((await service.handleDeletePlayer({ playerId }, owner)).ok, true);
+      assert.equal((await service.handleDeletePlayer({ playerId, description: "账户被黑" }, owner)).ok, true);
+      const deleted = (await db.fetchDeletedAccountRecordsByOwner(owner)).find(row => row.accountId === playerId);
+      assert.equal(deleted.deleteDescription, "账户被黑");
+      assert.equal(deleted.deletionType, "manual");
       assert.equal(await access.getUserMoneyLogEvidence(logId, owner), png);
       assert.equal(await access.getAdminMoneyLogEvidence(logId, { id: other, role: "admin" }), png);
     });

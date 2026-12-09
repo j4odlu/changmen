@@ -70,6 +70,48 @@ export interface AdminAccountDisplayRow {
   proxyOptions: { label: string; value: number }[];
 }
 
+export function buildAdminDeletedAccountCards(accounts: readonly AdminAccountDetail[]) {
+  return [...accounts]
+    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0) || b.accountId - a.accountId)
+    .map((row) => {
+      const reason = row.deleteDescription?.trim();
+      return {
+        account: adminAccountToPlatformAccount(row),
+        deletedAt: row.deletedAt,
+        deletionLabel: row.deletionType === "loss" ? "账户被黑自动删除"
+          : row.deletionType === "manual" ? "正常删除" : reason ? "其他原因删除" : "删除原因未记录",
+      };
+    });
+}
+
+export function buildAdminDeletedAccountGroups(accounts: readonly AdminAccountDetail[]) {
+  const groups = new Map<string, ReturnType<typeof buildAdminDeletedAccountCards>>();
+  for (const card of buildAdminDeletedAccountCards(accounts)) {
+    const date = card.deletedAt ? new Date(card.deletedAt) : null;
+    const month = date && Number.isFinite(date.getTime())
+      ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+      : "删除月份未知";
+    const cards = groups.get(month) ?? [];
+    cards.push(card);
+    groups.set(month, cards);
+  }
+  return [...groups].map(([month, cards]) => ({ month, cards }));
+}
+
+export function buildAdminDeletedAccountCategories(accounts: readonly AdminAccountDetail[]) {
+  const groups = buildAdminDeletedAccountGroups(accounts);
+  return [
+    { label: "正常删除", type: "info" as const },
+    { label: "账户被黑自动删除", type: "danger" as const },
+    { label: "其他原因删除", type: "warning" as const },
+    { label: "删除原因未记录", type: "warning" as const },
+  ].map((category) => {
+    const months = groups.map(group => ({ ...group, cards: group.cards.filter(card => card.deletionLabel === category.label) }))
+      .filter(group => group.cards.length);
+    return { ...category, months, count: months.reduce((sum, group) => sum + group.cards.length, 0) };
+  }).filter(category => category.count);
+}
+
 export function buildAdminAccountDisplayRows(accounts: AdminAccountDetail[]): AdminAccountDisplayRow[] {
   return accounts.map((acc) => {
     const provider = acc.platform || acc.platformName || "—";

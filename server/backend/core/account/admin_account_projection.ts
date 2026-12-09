@@ -70,6 +70,9 @@ export interface AdminAccountDto {
   venueAccountName: string | undefined;
   deletedAt: number | null;
   deleted: boolean;
+  /** [changmen 扩展] 数据库删除说明，与账号备注分开。 */
+  deleteDescription?: string;
+  deletionType?: "manual" | "loss";
 }
 
 interface RawRateEntry {
@@ -185,5 +188,7 @@ export function sanitizeAccountForAdmin(raw: unknown): AdminAccountDto | null {
     /** [changmen 扩展] players.deleted_at；有值即软删 */
     deletedAt: a.deletedAt != null ? Number(a.deletedAt) || null : null,
     deleted: Boolean(a.deleted) || a.deletedAt != null,
+    ...(a.deleteDescription != null ? { deleteDescription: String(a.deleteDescription) } : {}),
+    ...(a.deletionType === "manual" || a.deletionType === "loss" ? { deletionType: a.deletionType } : {}),
   };
 }

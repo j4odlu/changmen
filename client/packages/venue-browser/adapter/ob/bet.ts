@@ -227,6 +227,14 @@ export const obProvider: PlatformProvider = {
       throw new Error(reason);
     }
     const data = typeof bal.data === "object" && bal.data ? bal.data : undefined;
+    // [changmen 扩展] 成功状态仍须包含有效余额，异常值不得按 0 写回。
+    const rawBalance = data?.balance;
+    if ((typeof rawBalance !== "number" && typeof rawBalance !== "string")
+      || (typeof rawBalance === "string" && !rawBalance.trim())
+      || !Number.isFinite(Number(rawBalance))) {
+      throw new Error("OB 余额响应缺失或格式异常");
+    }
+    const balance = Number(rawBalance);
     const venueMemberId = data?.uid != null && data.uid !== ""
       ? String(data.uid).trim()
       : undefined;
@@ -252,7 +260,7 @@ export const obProvider: PlatformProvider = {
       /* ignore */
     }
     return {
-      balance: Number(data?.balance) || 0,
+      balance,
       currency: obVenueCurrency(data?.currency_en),
       venueMemberId,
       venueAccountName,

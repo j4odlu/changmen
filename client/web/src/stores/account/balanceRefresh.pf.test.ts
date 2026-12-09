@@ -150,8 +150,8 @@ describe("refreshAccountBalance keep last good", () => {
     pmAccountShowsUnlockPending.mockReturnValue(false);
   });
 
-  it("keeps previous balance and marks stale on transient failure", async () => {
-    getBalance.mockRejectedValue(new Error("network reset"));
+  it.each(["network reset", "OB 余额响应缺失或格式异常"])("keeps previous balance without saving zero on %s", async (reason) => {
+    getBalance.mockRejectedValue(new Error(reason));
     const { refreshAccountBalance } = await import("./balanceRefresh");
     const acc = new PlatformAccount({
       accountId: 7,
@@ -165,6 +165,7 @@ describe("refreshAccountBalance keep last good", () => {
     await refreshAccountBalance({} as never, acc);
     expect(acc.balance).toBe(55);
     expect(acc.balanceStale).toBe(true);
+    expect(updateBalance).not.toHaveBeenCalled();
   });
 
   it("clears balance on auth failure even if previous balance exists", async () => {
@@ -202,8 +203,8 @@ describe("refreshAccountBalance keep last good", () => {
     expect(acc.balanceStale).toBe(false);
   });
 
-  it("clears stale flag after successful refresh", async () => {
-    getBalance.mockResolvedValue({ balance: 66, currency: "CNY" });
+  it.each([0, 66])("persists valid balance %s and clears stale flag", async (balance) => {
+    getBalance.mockResolvedValue({ balance, currency: "CNY" });
     const { refreshAccountBalance } = await import("./balanceRefresh");
     const acc = new PlatformAccount({
       accountId: 10,
@@ -216,8 +217,9 @@ describe("refreshAccountBalance keep last good", () => {
     acc.balanceStale = true;
 
     await refreshAccountBalance({} as never, acc);
-    expect(acc.balance).toBe(66);
+    expect(acc.balance).toBe(balance);
     expect(acc.balanceStale).toBe(false);
+    expect(updateBalance).toHaveBeenCalledWith(10, balance);
   });
 });
 

@@ -94,16 +94,20 @@ export async function deletePlayer(playerId: number, description = "") {
 }
 
 export async function saveMoneyLog(body: Record<string, unknown>) {
+  return (await saveMoneyLogWithResult(body)).saved;
+}
+
+export async function saveMoneyLogWithResult(body: Record<string, unknown>): Promise<{ saved: boolean; accountDeleted: boolean }> {
   const payload = { ...body };
   if (typeof payload.createAt === "number") {
     payload.createAt = formatPbDateTime(new Date(payload.createAt));
   }
   try {
-    await unwrap(await post<unknown>("Client_SaveMoneyLog", payload));
-    return true;
+    const result = unwrap(await post<{ accountDeleted?: boolean }>("Client_SaveMoneyLog", payload));
+    return { saved: true, accountDeleted: result?.accountDeleted === true };
   }
   catch {
-    return false;
+    return { saved: false, accountDeleted: false };
   }
 }
 

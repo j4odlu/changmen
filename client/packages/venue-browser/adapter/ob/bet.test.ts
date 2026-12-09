@@ -89,6 +89,25 @@ describe("obProvider.getBalance", () => {
     accountGet.mockResolvedValue({ status: "false", data: "redis: nil" });
     await expect(obProvider.getBalance!(account)).rejects.toThrow(/redis:\s*nil/);
   });
+
+  it.each([undefined, null, "", "  ", "invalid", NaN, Infinity, -Infinity, "Infinity", true, false, [], {}])(
+    "拒绝成功响应中的无效余额 %j，不执行后续请求",
+    async (balance) => {
+      accountGet.mockResolvedValueOnce({ status: "true", data: { balance } });
+      await expect(obProvider.getBalance!(account)).rejects.toThrow("OB 余额响应缺失或格式异常");
+      expect(accountGet).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([undefined, null, "token", {}])("拒绝缺少余额对象的成功响应 %j", async (data) => {
+    accountGet.mockResolvedValueOnce({ status: "true", data });
+    await expect(obProvider.getBalance!(account)).rejects.toThrow("OB 余额响应缺失或格式异常");
+  });
+
+  it.each([0, "0", 12.75, "12.75", " 12.75 ", -1])("保留有效余额 %j，包括真实零余额", async (balance) => {
+    accountGet.mockResolvedValueOnce({ status: "true", data: { balance, currency_en: "CNY" } });
+    expect(await obProvider.getBalance!(account)).toMatchObject({ balance: Number(balance), currency: "CNY" });
+  });
 });
 
 describe("obProvider.checkBet", () => {

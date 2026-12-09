@@ -85,6 +85,10 @@ export interface AdminAccountDetail {
   deletedAt?: number | null;
   /** [changmen 扩展] 是否软删 */
   deleted?: boolean;
+  /** [changmen 扩展] 数据库删除说明，不以账号备注推断删除类型。 */
+  deleteDescription?: string;
+  /** [changmen 扩展] 由删除事务写入的类型，不依赖说明文字。 */
+  deletionType?: "manual" | "loss";
 }
 
 /** 管理端子账号扁平行（含归属用户） */
@@ -97,6 +101,8 @@ export interface AdminAccountListRow extends AdminAccountDetail {
 export type AdminUserSetting = Record<string, unknown>;
 
 export interface AdminUserConfigDetail {
+  /** 软删时保留的账号余额快照，不参与操盘。 */
+  deletedAccounts?: AdminAccountDetail[];
   user: {
     id: string;
     userName: string;

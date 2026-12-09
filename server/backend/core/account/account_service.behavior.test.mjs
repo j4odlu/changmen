@@ -28,6 +28,35 @@ beforeEach(() => {
   orders.listByPlayer.mockResolvedValue([]); orders.scrubClientOrder.mockImplementation(row => row); orders.saveOrder.mockResolvedValue(true); orders.toDateKey.mockReturnValue("day");
 });
 describe("client account service business boundaries", () => {
+  it("records an explicit manual deletion reason when no custom description is supplied", async () => {
+    account.deletePlayer.mockResolvedValue(true);
+    await service.handleDeletePlayer({ playerId: 7 }, "u");
+    expect(account.deletePlayer).toHaveBeenCalledWith(7, "正常删除", "u");
+  });
+  it("removes only successfully saved new loss accounts from the active cache", async () => {
+    account.saveMoneyLog.mockResolvedValueOnce({ ID: 9, accountDeleted: true });
+    expect((await service.handleSaveMoneyLog({ playerId: 7, type: "Lose", money: 80, deleteAccountAfterSave: true }, "u")).ok).toBe(true);
+    expect(host.removeAccountForUser).toHaveBeenCalledWith("u", 7);
+    host.removeAccountForUser.mockClear();
+    account.saveMoneyLog.mockResolvedValue({ ID: 9 });
+    account.getMoneyLog.mockResolvedValue({ ID: 9, PlayerID: 7, Type: "Lose" });
+    await service.handleSaveMoneyLog({ playerId: 7, logId: 9, type: "Lose", money: 80 }, "u");
+    await service.handleSaveMoneyLog({ playerId: 7, type: "Lose", money: 80 }, "u");
+    await service.handleSaveMoneyLog({ playerId: 7, type: "Recharge" }, "u");
+    account.saveMoneyLog.mockRejectedValueOnce(Error("rollback"));
+    expect((await service.handleSaveMoneyLog({ playerId: 7, type: "Lose", money: 80, deleteAccountAfterSave: true }, "u")).ok).toBe(false);
+    expect(host.removeAccountForUser).not.toHaveBeenCalled();
+  });
+  it.each([undefined, "abc", "12abc", "", 0, -1, Infinity, NaN, true])("rejects invalid loss money %j without saving or deleting", async (money) => {
+    expect((await service.handleSaveMoneyLog({ playerId: 7, type: "Lose", money, deleteAccountAfterSave: true }, "u")).ok).toBe(false);
+    expect(account.saveMoneyLog).not.toHaveBeenCalled(); expect(host.removeAccountForUser).not.toHaveBeenCalled();
+  });
+  it("rejects deletion flags for funding and historical loss edits", async () => {
+    expect((await service.handleSaveMoneyLog({ playerId: 7, type: "Recharge", money: 80, deleteAccountAfterSave: "true" }, "u")).ok).toBe(false);
+    account.getMoneyLog.mockResolvedValue({ ID: 9, PlayerID: 7, Type: "Lose" });
+    expect((await service.handleSaveMoneyLog({ playerId: 7, logId: 9, type: "Lose", money: 80, deleteAccountAfterSave: true }, "u")).ok).toBe(false);
+    expect(account.saveMoneyLog).not.toHaveBeenCalled();
+  });
   it("validates create aliases and login before calling account storage", async () => {
     expect(await service.handleCreateTagPlatform({ platform: "P", venueId: " m " }, "")).toEqual({ ok: false, msg: "请先登录" });
     expect(await service.handleCreateTagPlatform({ platform: "P", venueId: "m" }, "u")).toEqual({ ok: false, msg: "provider 与 venueMemberId 必填" }); expect(account.createTagPlatform).not.toHaveBeenCalled();

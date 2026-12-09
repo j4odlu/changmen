@@ -11,6 +11,7 @@ export {
   saveAccounts,
   saveSportAccount,
   saveMoneyLog,
+  saveMoneyLogWithResult,
   updateBalance,
 } from "@/api/account";
 export { getUserDetail, getUserInfo, login, logout } from "@/api/auth";

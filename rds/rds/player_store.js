@@ -314,6 +314,7 @@ export async function resurrectPlayerRow(playerId, ownerUserId, {
       `UPDATE players SET
          deleted_at = NULL,
          delete_description = '',
+         account_data = COALESCE(account_data, '{}'::jsonb) - '_deletion',
          platform_name = $3,
          player_name = $4,
          provider = CASE WHEN $5 <> '' THEN $5 ELSE provider END,
@@ -865,7 +866,9 @@ export async function softDeletePlayerRow(playerId, description, ownerUserId) {
     const ownerClause = uid ? " AND owner_user_id = $4::uuid" : "";
     const res = await pool.query(
       `UPDATE players
-       SET deleted_at = $2, delete_description = $3, updated_at = $2
+       SET deleted_at = $2, delete_description = $3, updated_at = $2,
+         account_data = COALESCE(account_data, '{}'::jsonb)
+           || jsonb_build_object('_deletion', jsonb_build_object('kind', 'manual', 'at', $2::bigint))
        WHERE id = $1 AND deleted_at IS NULL${ownerClause}`,
       params,
     );
@@ -984,6 +987,10 @@ export async function fetchDeletedAccountRecordsByOwner(ownerUserId) {
       if (!rec)
         return null;
       rec.deletedAt = mapped.deletedAt;
+      rec.deleteDescription = mapped.deleteDescription;
+      const deletion = mapped.accountData?._deletion;
+      rec.deletionType = Number(deletion?.at) === mapped.deletedAt
+        && (deletion?.kind === "manual" || deletion?.kind === "loss") ? deletion.kind : undefined;
       rec.deleted = true;
       rec.active = false;
       if (mapped.deleteDescription)

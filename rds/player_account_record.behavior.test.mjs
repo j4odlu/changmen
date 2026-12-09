@@ -6,6 +6,11 @@ beforeEach(() => { vi.spyOn(Date, "now").mockReturnValue(clock); });
 afterEach(() => { vi.restoreAllMocks(); });
 const row = () => ({ id: 47, platformId: 12, platformName: "platform", playerName: "player", provider: "PB", credit: 2, totalBalance: 3, updatedAt: 4, accountData: { token: "synthetic-token", gateway: "https://example.invalid" } });
 
+test("deletion audit metadata cannot be supplied by ACCOUNT or exposed in its wire projection", () => {
+  expect(accountRecordToPlayerPatch({ accountId: 47, _deletion: { kind: "loss", at: 4 } }).accountData).not.toHaveProperty("_deletion");
+  expect(playerRowToAccountRecord({ ...row(), accountData: { _deletion: { kind: "loss", at: 4 } } })).not.toHaveProperty("_deletion");
+});
+
 test.each([null, undefined, false, 0, ""])("falsy stored row %s remains null", value => { expect(playerRowToAccountRecord(value)).toBeNull(); });
 test.each([{ venueMemberId: 0, venueId: 47 }, { venueMemberId: "", venueId: 47 }, { venueMemberId: false, venueId: 47 }])("member identity retains nullish alias precedence: %o", record => { expect(readVenueMemberIdFromRecord(record)).toBe(String(record.venueMemberId).trim()); });
 test("member identity falls through nullish aliases in their original order", () => {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { CurrencyCode } from "@/shared/currency";
-import { ElMessage } from "element-plus";
+import { isValidLossAmount } from "@changmen/shared/money_log_config";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, ref, watch } from "vue";
-import { getMoneyLog, saveMoneyLog } from "@/api/esport";
+import { getMoneyLog, saveMoneyLogWithResult } from "@/api/esport";
 import { getMoneyLogEvidence } from "@/api/moneyEvidence";
 import { Currency, MONEY_CURRENCIES } from "@/shared/currency";
 
@@ -14,7 +15,9 @@ const props = defineProps<{
   mode?: "funding" | "loss";
 }>();
 
-const emit = defineEmits<{ close: []; saved: [] }>();
+const emit = defineEmits<{ close: []; saved: [accountDeleted: boolean] }>();
+const isNewLoss = computed(() => !props.logId && form.value.Type === "Lose");
+const saveLabel = computed(() => isNewLoss.value ? "账户被黑，删除账号" : "保存");
 
 const typeLabels = computed(() => {
   const labels: Record<string, string> = {};
@@ -44,7 +47,7 @@ let form = ref({
   PlayerID: 0,
   Currency: Currency.CNY as CurrencyCode,
   Type: "Recharge" as "Recharge" | "Withdraw" | "Lose",
-  Money: 0,
+  Money: 0 as number | string,
   Description: "",
   IsAuto: 0 as 0 | 1,
   CreateAt: Date.now(),
@@ -57,7 +60,16 @@ const isAutoSwitch = computed({
   },
 });
 
-const canSave = computed(() => !!form.value.Money && !loading.value && !saving.value && !readingEvidence.value
+const moneyInput = computed({
+  get: () => form.value.Money,
+  set: (value: string | number) => {
+    const number = Number.parseFloat(String(value));
+    form.value.Money = form.value.Type === "Lose" || Number.isNaN(number) ? value : number;
+  },
+});
+
+const canSave = computed(() => (form.value.Type === "Lose" ? isValidLossAmount(form.value.Money) : !!form.value.Money)
+  && !loading.value && !saving.value && !readingEvidence.value
   && (form.value.Type !== "Lose" || !!(newEvidence.value || storedEvidence.value)));
 
 const createAtModel = computed({
@@ -195,23 +207,44 @@ function selectEvidence(event: Event) {
 async function save() {
   if (!canSave.value)
     return;
+  const sequence = loadSequence;
+  const shouldDelete = isNewLoss.value;
+  const payload = {
+    logId: props.logId,
+    playerId: props.playerId,
+    type: form.value.Type,
+    createAt: form.value.CreateAt,
+    currency: form.value.Currency,
+    description: form.value.Description,
+    money: form.value.Money,
+    isAuto: form.value.IsAuto === 1,
+    evidenceDataUrl: form.value.Type === "Lose" ? newEvidence.value : undefined,
+    ...(shouldDelete ? { deleteAccountAfterSave: true } : {}),
+  };
   saving.value = true;
   try {
-    const ok = await saveMoneyLog({
-      logId: props.logId,
-      playerId: props.playerId,
-      type: form.value.Type,
-      createAt: form.value.CreateAt,
-      currency: form.value.Currency,
-      description: form.value.Description,
-      money: form.value.Money ?? 0,
-      isAuto: form.value.IsAuto === 1,
-      evidenceDataUrl: form.value.Type === "Lose" ? newEvidence.value : undefined,
-    });
-    if (ok) {
-      ElMessage.success("保存成功");
+    if (shouldDelete) {
+      try {
+        await ElMessageBox.confirm("保存后账户将自动删除，是否确认账户被黑？", "账户被黑", {
+          confirmButtonText: "确认保存并删除账户",
+          cancelButtonText: "取消",
+          type: "warning",
+        });
+      }
+      catch { return; }
+    }
+    if (sequence !== loadSequence || !props.open)
+      return;
+    const result = await saveMoneyLogWithResult(payload);
+    if (sequence !== loadSequence)
+      return;
+    if (result.saved) {
+      if (shouldDelete && !result.accountDeleted)
+        ElMessage.warning("记录已保存，但账号删除未获确认，请刷新账号列表核实");
+      else
+        ElMessage.success(result.accountDeleted ? "被黑记录已保存，账户已自动删除" : "保存成功");
       visible.value = false;
-      emit("saved");
+      emit("saved", result.accountDeleted);
       emit("close");
     }
   }
@@ -258,7 +291,7 @@ async function save() {
       </el-row>
 
       <el-form-item label="金额:">
-        <el-input v-model.number="form.Money" class="money-item">
+        <el-input v-model="moneyInput" class="money-item">
           <template #prepend>
             {{ typeLabels[form.Type] }} {{ form.Currency }}
           </template>
@@ -308,7 +341,7 @@ async function save() {
           :loading="saving"
           @click="save"
         >
-          保存
+          {{ saveLabel }}
         </el-button>
       </el-form-item>
     </el-form>

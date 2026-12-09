@@ -22,7 +22,7 @@ export interface MoneyRiskLog {
 export interface MoneyRiskInput {
   MoneyLog: MoneyRiskLog[];
   Orders: OrderRow[];
-  Balance: number;
+  Balance?: number;
 }
 
 function sum(nums: number[]) {
@@ -86,7 +86,7 @@ export function executeMoneyRisk(data: MoneyRiskInput): RiskTag[] {
   }
 
   // 充提比
-  {
+  if (typeof balance === "number" && Number.isFinite(balance)) {
     const lastRecharge = logs.find(l => l.Type === "Recharge");
     const recharge = lastRecharge
       ? (Number(lastRecharge.Money) || 0) * getExchange(lastRecharge.Currency)
@@ -113,6 +113,9 @@ export function executeMoneyRisk(data: MoneyRiskInput): RiskTag[] {
       Name: `充提比（充值：${recharge.toFixed(0)}，已提现：${withdrawn.toFixed(0)}，${ratio.toFixed(1)}倍）`,
       level,
     });
+  }
+  else {
+    tags.push({ Name: "充提比（余额不可用，暂不计算）", level: "info" });
   }
 
   // 高盈利

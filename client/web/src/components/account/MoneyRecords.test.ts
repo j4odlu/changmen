@@ -3,11 +3,11 @@ import { createRenderer, h, ssrContextKey } from "vue";
 import MoneyInfoDialog from "./MoneyInfoDialog.vue";
 import MoneyLogDialog from "./MoneyLogDialog.vue";
 
-const ports = vi.hoisted(() => ({ get: vi.fn(), evidence: vi.fn(), save: vi.fn(), list: vi.fn(), error: vi.fn(), provider: "OB" }));
-vi.mock("@/api/esport", () => ({ getMoneyLog: ports.get, saveMoneyLog: ports.save, getMoneyLogs: ports.list, deleteMoneyLog: vi.fn() }));
+const ports = vi.hoisted(() => ({ get: vi.fn(), evidence: vi.fn(), save: vi.fn(), list: vi.fn(), error: vi.fn(), warning: vi.fn(), confirm: vi.fn(), load: vi.fn(), provider: "OB", balance: 100 as number | undefined, totalProfit: 12, accounts: [{ accountId: 7 }] }));
+vi.mock("@/api/esport", () => ({ getMoneyLog: ports.get, saveMoneyLogWithResult: ports.save, getMoneyLogs: ports.list, deleteMoneyLog: vi.fn() }));
 vi.mock("@/api/moneyEvidence", () => ({ getMoneyLogEvidence: ports.evidence }));
-vi.mock("element-plus", async original => ({ ...await original<typeof import("element-plus")>(), ElMessage: { error: ports.error, success: vi.fn() } }));
-vi.mock("@/stores/accountStore", () => ({ useAccountStore: () => ({ findAccount: () => ({ provider: ports.provider, balance: 100, credit: 0 }), loadAccounts: vi.fn() }) }));
+vi.mock("element-plus", async original => ({ ...await original<typeof import("element-plus")>(), ElMessage: { error: ports.error, warning: ports.warning, success: vi.fn() }, ElMessageBox: { confirm: ports.confirm } }));
+vi.mock("@/stores/accountStore", () => ({ useAccountStore: () => ({ findAccount: () => ({ provider: ports.provider, balance: ports.balance, totalProfit: ports.totalProfit, credit: 0 }), loadAccounts: ports.load, get accounts() { return ports.accounts; }, set accounts(value) { ports.accounts = value; } }) }));
 vi.mock("./MoneyRiskView.vue", () => ({ default: {} }));
 vi.mock("./MoneyEvidenceDialog.vue", () => ({ default: {} }));
 vi.mock("element-plus/es/components/base/style/css", () => ({}));
@@ -54,12 +54,17 @@ async function mount<T>(component: typeof MoneyInfoDialog | typeof MoneyLogDialo
 }
 interface InfoState {
   form: { Type: string; Money: number };
+  moneyInput: string | number;
   canSave: boolean;
+  saveLabel: string;
+  visible: boolean;
   newEvidence: string | undefined;
   save: () => Promise<void>;
   selectEvidence: (event: Event) => void;
 }
 interface RecordsState {
+  displayBalance: number | undefined;
+  accountProfit: number | undefined;
   logs: { Type: string }[];
   lossLogs: { Type: string }[];
   pageIndex: number;
@@ -71,6 +76,9 @@ interface RecordsState {
   recordGroups: { key: string }[];
   rechargeTotal: number;
   withdrawTotal: number;
+  visible: boolean;
+  onInfoSaved: (accountDeleted: boolean) => void;
+  onInfoClosed: () => Promise<void>;
   setGroupPage: (group: "funding" | "loss", page: number) => void;
   openCreate: (mode: "funding" | "loss") => void;
   openEdit: (row: { ID: number; Type: string }) => void;
@@ -78,13 +86,76 @@ interface RecordsState {
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks();
   ports.provider = "OB";
-  ports.evidence.mockResolvedValue(null); ports.save.mockResolvedValue(true);
+  ports.balance = 100;
+  ports.accounts = [{ accountId: 7 }];
+  ports.confirm.mockResolvedValue("confirm");
+  ports.load.mockResolvedValue(undefined);
+  ports.evidence.mockResolvedValue(null); ports.save.mockResolvedValue({ saved: true, accountDeleted: false });
   ports.get.mockResolvedValue({ ID: 9, Type: "Lose", Money: 80 });
   ports.list.mockResolvedValue({ data: [], list: [] });
 });
 afterEach(() => { for (const app of apps.splice(0)) app.unmount(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("money record separation and mandatory loss evidence", () => {
+  it.each(["abc", "12abc", "", " ", "NaN", "Infinity", 0, -1, Infinity])("blocks invalid loss amount %s before confirmation or API calls", async (amount) => {
+    const loss = await mount<InfoState>(MoneyInfoDialog, { open: true, playerId: 7, mode: "loss" });
+    loss.newEvidence = "data:image/png;base64,new"; loss.moneyInput = amount;
+    expect(loss.canSave).toBe(false); await loss.save();
+    expect(ports.confirm).not.toHaveBeenCalled(); expect(ports.save).not.toHaveBeenCalled();
+  });
+  it("warns and avoids claiming deletion when an older backend only saved the record", async () => {
+    const loss = await mount<InfoState>(MoneyInfoDialog, { open: true, playerId: 7, mode: "loss" });
+    loss.moneyInput = "12.50"; loss.newEvidence = "data:image/png;base64,new";
+    await loss.save();
+    expect(ports.save).toHaveBeenCalledWith(expect.objectContaining({ money: "12.50", deleteAccountAfterSave: true }));
+    expect(ports.warning).toHaveBeenCalledWith(expect.stringContaining("删除未获确认"));
+    expect(loss.visible).toBe(false); expect(ports.accounts).toEqual([{ accountId: 7 }]);
+  });
+  it.each([undefined, NaN, Infinity])("does not show unknown balance %s or compute a false profit", async (balance) => {
+    ports.balance = balance;
+    ports.list.mockResolvedValue({ data: [{ Type: "Recharge", Money: 100, Currency: "CNY" }] });
+    const records = await mount<RecordsState>(MoneyLogDialog, { open: true, accountId: 7 });
+    expect(records.displayBalance).toBeUndefined(); expect(records.accountProfit).toBeUndefined();
+    expect(records.rechargeTotal).toBe(100);
+  });
+  it("keeps real zero balances valid and calculates funding profit normally", async () => {
+    ports.balance = 0;
+    ports.list.mockResolvedValue({ data: [{ Type: "Recharge", Money: 100, Currency: "CNY" }] });
+    const records = await mount<RecordsState>(MoneyLogDialog, { open: true, accountId: 7 });
+    expect(records.displayBalance).toBe(0); expect(records.accountProfit).toBe(-100);
+  });
+  it("keeps PredictFun order profit independent of an unavailable wallet balance", async () => {
+    ports.provider = "PredictFun"; ports.balance = undefined;
+    const records = await mount<RecordsState>(MoneyLogDialog, { open: true, accountId: 7 });
+    expect(records.displayBalance).toBeUndefined(); expect(records.accountProfit).toBe(12);
+  });
+  it("confirms new losses before saving while funding and loss edits keep the save button", async () => {
+    const loss = await mount<InfoState>(MoneyInfoDialog, { open: true, playerId: 7, mode: "loss" });
+    loss.form.Money = 80; loss.newEvidence = "data:image/png;base64,new";
+    expect(loss.saveLabel).toBe("账户被黑，删除账号");
+    ports.confirm.mockRejectedValueOnce("cancel");
+    await loss.save();
+    expect(ports.confirm).toHaveBeenCalledWith(expect.stringContaining("保存后账户将自动删除"), "账户被黑", expect.any(Object));
+    expect(ports.save).not.toHaveBeenCalled(); expect(loss.visible).toBe(true);
+    ports.save.mockResolvedValueOnce({ saved: false, accountDeleted: false });
+    await loss.save(); expect(loss.visible).toBe(true);
+    ports.save.mockResolvedValueOnce({ saved: true, accountDeleted: true });
+    await loss.save(); expect(loss.visible).toBe(false);
+    const funding = await mount<InfoState>(MoneyInfoDialog, { open: true, playerId: 7, mode: "funding" });
+    funding.form.Money = 20; expect(funding.saveLabel).toBe("保存");
+    ports.confirm.mockClear(); await funding.save(); expect(ports.confirm).not.toHaveBeenCalled();
+    expect(ports.save.mock.lastCall?.[0]).not.toHaveProperty("deleteAccountAfterSave");
+    ports.evidence.mockResolvedValue("data:image/png;base64,stored");
+    const edit = await mount<InfoState>(MoneyInfoDialog, { open: true, playerId: 7, logId: 9, mode: "loss" });
+    expect(edit.saveLabel).toBe("保存"); await edit.save(); expect(ports.confirm).not.toHaveBeenCalled();
+  });
+  it("removes the saved loss account locally and closes without requerying a deleted account's logs", async () => {
+    const records = await mount<RecordsState>(MoneyLogDialog, { open: true, accountId: 7 });
+    ports.accounts.push({ accountId: 8 });
+    ports.list.mockClear(); records.onInfoSaved(true); await records.onInfoClosed();
+    expect(ports.accounts).toEqual([{ accountId: 8 }]); expect(records.visible).toBe(false);
+    expect(ports.list).not.toHaveBeenCalled(); expect(ports.load).toHaveBeenCalledOnce();
+  });
   it("keeps funding edits independent of the loss evidence API", async () => {
     ports.get.mockResolvedValue({ ID: 9, Type: "Recharge", Money: 80 });
     ports.evidence.mockRejectedValue(new Error("截图存储尚未配置"));

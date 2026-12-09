@@ -13,6 +13,37 @@ beforeEach(() => {
   ports.upsert.mockResolvedValue({ ...row, id: 9 });
 });
 describe("private money evidence", () => {
+  it("keeps legacy new-loss requests non-destructive unless deletion is explicit", async () => {
+    expect(await saveMoneyLogWithEvidence(row, png)).toMatchObject({ accountDeleted: false });
+    expect(ports.query.mock.calls.some(([sql]) => sql.startsWith("UPDATE players"))).toBe(false);
+  });
+  it.each([undefined, null, "abc", "12abc", "", true, [], 0, -1, Infinity, NaN])("rejects invalid loss amount %j before writing", async (money) => {
+    await expect(saveMoneyLogWithEvidence({ ...row, money }, png, { deleteAccount: true })).rejects.toThrow("被黑金额");
+    expect(ports.upsert).not.toHaveBeenCalled(); expect(ports.connect).not.toHaveBeenCalled();
+  });
+  it("commits new loss evidence and owned account soft deletion together without changing balances or history", async () => {
+    ports.query.mockImplementation(async sql => ({ rows: sql.startsWith("UPDATE players") ? [{ id: 7 }] : [] }));
+    await expect(saveMoneyLogWithEvidence(row, png, { deleteAccount: true })).resolves.toMatchObject({ id: 9, accountDeleted: true });
+    const queries = ports.query.mock.calls.map(call => call[0]);
+    const archive = queries.findIndex(sql => sql.startsWith("UPDATE players"));
+    expect(archive).toBeGreaterThan(queries.findIndex(sql => sql.startsWith("INSERT INTO money_log_evidence")));
+    expect(queries[archive]).toContain("owner_user_id=$4::uuid AND deleted_at IS NULL");
+    expect(ports.query.mock.calls[archive][1]).toEqual([7, expect.any(Number), "账户被黑", "owner"]);
+    expect(queries[archive]).not.toMatch(/total_balance|credit/);
+    expect(queries.join(" ")).not.toMatch(/DELETE FROM/);
+    expect(queries.at(-1)).toBe("COMMIT");
+  });
+  it("rolls back the new loss and screenshot if the account is no longer active or owned", async () => {
+    await expect(saveMoneyLogWithEvidence(row, png, { deleteAccount: true })).rejects.toThrow("未保存被黑记录");
+    expect(ports.query).toHaveBeenCalledWith("ROLLBACK");
+    expect(ports.query).not.toHaveBeenCalledWith("COMMIT");
+  });
+  it("does not delete accounts when editing losses or saving funding records", async () => {
+    ports.query.mockImplementation(async sql => ({ rows: sql.includes("FOR UPDATE") ? [{ user_id: "owner", player_id: 7 }] : [] }));
+    await saveMoneyLogWithEvidence({ ...row, id: 9 }, png);
+    await saveMoneyLogWithEvidence({ ...row, type: "Recharge" }, undefined);
+    expect(ports.query.mock.calls.some(([sql]) => sql.startsWith("UPDATE players"))).toBe(false);
+  });
   it("accepts a bounded raster and rejects URLs, SVG, malformed base64 and mismatched content", () => {
     expect(parseMoneyLogEvidence(png).mime).toBe("image/png");
     for (const value of ["https://image.example/a.png", "data:image/svg+xml;base64,PHN2Zz4=", png.replace("image/png", "image/jpeg"), "data:image/png;base64,YWJj", "x".repeat(1500000)])
@@ -33,6 +64,7 @@ describe("private money evidence", () => {
     expect(ports.upsert).toHaveBeenCalledWith(row, expect.objectContaining({ client: expect.objectContaining({ query: ports.query }) }));
     expect(ports.query).toHaveBeenCalledWith("ROLLBACK");
     expect(ports.query).not.toHaveBeenCalledWith("COMMIT");
+    expect(ports.query.mock.calls.some(([sql]) => sql.startsWith("UPDATE players"))).toBe(false);
   });
   it("rejects another user's or another account's log before overwriting either record", async () => {
     ports.query.mockImplementation(async sql => ({ rows: sql.includes("FOR UPDATE") ? [{ user_id: "other", player_id: 7 }] : [] }));

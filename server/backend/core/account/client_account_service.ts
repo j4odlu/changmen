@@ -89,7 +89,8 @@ function isPredictFunClientSaveOrderRequest(body: AccountServiceBody | null | un
 async function handleUpdateBalance(body: AccountServiceBody, userId: unknown): Promise<AccountServiceResult> {
   const playerId = body.playerId;
   const balance = Number(body.balance);
-  if (!playerId || Number.isNaN(balance)) {
+  if (!playerId || (typeof body.balance !== "number" && typeof body.balance !== "string")
+    || (typeof body.balance === "string" && !body.balance.trim()) || !Number.isFinite(balance)) {
     return { ok: false, msg: "playerId 与 balance 必填" };
   }
   if (userId) {
@@ -351,6 +352,16 @@ async function prepareAccountSave(accounts: unknown, userId: unknown, { existing
     else if (prev?.provider)
       locked.provider = prev.provider;
     const withSport = preserveSportObOnAccountSave(locked, prev);
+    const storedBalanceTime = prev?.balanceUpdatedAt;
+    const hasStoredBalanceTime = typeof storedBalanceTime === "number" && Number.isFinite(storedBalanceTime) && storedBalanceTime > 0;
+    if (!isPredictFunPlayerRow(player || prev)) {
+      // 普通账号的余额与成功时间保持同一份服务端快照；兼容未携带新字段的旧客户端。
+      if (hasStoredBalanceTime) withSport.balanceUpdatedAt = storedBalanceTime;
+      else delete withSport.balanceUpdatedAt;
+    }
+    else if (hasStoredBalanceTime && withSport.balanceUpdatedAt == null) {
+      withSport.balanceUpdatedAt = storedBalanceTime;
+    }
     // [changmen 扩展] ACCOUNT config saves cannot replace a newer Client_UpdateBalance result.
     if (player && !isPredictFunPlayerRow(player)) {
       withSport.balance = Number(player.totalBalance) || 0;

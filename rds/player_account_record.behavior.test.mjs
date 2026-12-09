@@ -6,6 +6,14 @@ beforeEach(() => { vi.spyOn(Date, "now").mockReturnValue(clock); });
 afterEach(() => { vi.restoreAllMocks(); });
 const row = () => ({ id: 47, platformId: 12, platformName: "platform", playerName: "player", provider: "PB", credit: 2, totalBalance: 3, updatedAt: 4, accountData: { token: "synthetic-token", gateway: "https://example.invalid" } });
 
+test("balance success time persists in account_data and is not replaced by the row update/deletion time", () => {
+  const balanceUpdatedAt = 1790000000000;
+  const patch = accountRecordToPlayerPatch({ accountId: 47, balance: 3, updateTime: balanceUpdatedAt + 1000, balanceUpdatedAt });
+  expect(patch.accountData.balanceUpdatedAt).toBe(balanceUpdatedAt);
+  expect(playerRowToAccountRecord({ ...row(), updatedAt: balanceUpdatedAt + 2000, accountData: patch.accountData }).balanceUpdatedAt).toBe(balanceUpdatedAt);
+  expect(playerRowToAccountRecord(row())).not.toHaveProperty("balanceUpdatedAt");
+});
+
 test("deletion audit metadata cannot be supplied by ACCOUNT or exposed in its wire projection", () => {
   expect(accountRecordToPlayerPatch({ accountId: 47, _deletion: { kind: "loss", at: 4 } }).accountData).not.toHaveProperty("_deletion");
   expect(playerRowToAccountRecord({ ...row(), accountData: { _deletion: { kind: "loss", at: 4 } } })).not.toHaveProperty("_deletion");

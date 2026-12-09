@@ -345,6 +345,7 @@ export function createAccountEditSave(ctx: AccountEditSaveContext) {
             ? {
                 balance: venue.balance,
                 currency: venue.currency,
+                balanceUpdatedAt: Number.isFinite(venue.balance) ? Date.now() : acc.balanceUpdatedAt,
               }
             : {}),
           updateTime: Date.now(),
@@ -460,6 +461,7 @@ export function createAccountEditSave(ctx: AccountEditSaveContext) {
         pause: patch.pause ?? false,
         balance: venue?.balance,
         currency: venue?.currency,
+        ...(venue && Number.isFinite(venue.balance) ? { balanceUpdatedAt: Date.now() } : {}),
         updateTime: Date.now(),
       };
       void accountStore.createAccount(record).catch((err: unknown) => {

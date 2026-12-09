@@ -32,7 +32,7 @@ for (const edit of [false, true])
 for (const provider of ["Stake", "Polymarket", "PredictFun", "OB"] as const)
   for (const flags of [{ readonly: true }, { blankName: true }, { duplicate: true }, { mismatch: true }, { invalidRate: true }, { blankPlatform: true }])
     cases.push({ provider, edit: flags.mismatch ?? false, ...flags });
-const snapshot = (value: unknown) => JSON.parse(JSON.stringify(value));
+const snapshot = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => key === "balanceUpdatedAt" ? undefined : v));
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(1790000000000); vi.clearAllMocks(); vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -49,13 +49,21 @@ async function exercise(old: boolean, opts: Options) {
     adminTargetUserId: opts.admin ? "owner" : undefined, allowMultiplyEdit: opts.admin };
   const userStore = { userId: "owner" };
   const patchAccount = source.applyPatch.bind(source);
-  source.applyPatch = patch => { step("apply-patch", patch); patchAccount(patch); };
+  source.applyPatch = patch => {
+    if (!old && typeof patch.balance === "number" && Number.isFinite(patch.balance))
+      expect(patch.balanceUpdatedAt).toBe(Date.now());
+    step("apply-patch", patch); patchAccount(patch);
+  };
   const accountStore = {
     accounts: opts.duplicate ? [{ accountId: 88, provider: opts.provider, venueMemberId: "member-one", platformName: "Existing", playerName: "Duplicate" }] : [source],
     saveAccounts: async () => { step("save-accounts"); },
     saveSportAccount: async (...args: unknown[]) => { step("save-sport", ...args); },
     createTagPlatform: async (...args: unknown[]) => { step("create-tag", ...args); return { playerId: 99, playerName: "Created", platformId: 33, platformName: "Platform" }; },
-    createAccount: async (record: unknown) => { step("create-account", record); },
+    createAccount: async (record: unknown) => {
+      if (!old && opts.provider === "OB" && !opts.sport)
+        expect(record).toHaveProperty("balanceUpdatedAt", Date.now());
+      step("create-account", record);
+    },
     refreshBalance: async () => { step("refresh-balance"); },
     updateVenueOrders: async () => { step("refresh-orders"); },
   };

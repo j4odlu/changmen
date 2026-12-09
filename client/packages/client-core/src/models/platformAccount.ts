@@ -38,6 +38,7 @@ export class PlatformAccount implements AccountRecord {
   credit?: number;
   currency: AccountCurrency | string;
   updateTime: number;
+  balanceUpdatedAt?: number;
   loadingBalance = false;
   /**
    * [changmen 扩展] 本轮余额刷新瞬时失败，但仍保留上次余额供显示。

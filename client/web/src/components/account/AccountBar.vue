@@ -25,6 +25,8 @@ function openMoney(account: PlatformAccount) {
 
 async function refreshOne(account: PlatformAccount) {
   await account.updateBalance();
+  // 手动刷新也保存成功时间，不能等待下一轮轮询；订单拉取失败不影响此快照。
+  await accountStore.saveAccounts();
   // 与电竞账号刷新一致：余额之后立即拉该账号订单。
   // 体育工作区会由 venueOrders 路由到 footballOrderStore，不进入电竞 orders。
   await account.updateOrders();

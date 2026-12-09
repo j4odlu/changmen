@@ -146,9 +146,12 @@ export async function refreshAccountBalance(
     }
     const result = await fetchVenueBalance(account);
     if (result) {
+      if (typeof result.balance !== "number" || !Number.isFinite(result.balance))
+        throw new Error("余额响应缺失或格式异常");
       account.balance = result.balance;
       account.currency = result.currency ?? Currency.CNY;
       account.updateTime = Date.now();
+      account.balanceUpdatedAt = account.updateTime;
       account.balanceStale = false;
       account.errorCount = 0;
       // [changmen 扩展] venueMemberId / venueAccountName 仅账号保存时写入，Io.f 余额刷新不改写（对齐 A8 uv.updateBalance）

@@ -391,7 +391,7 @@ onMounted(() => {
       <div class="admin-config-audit__toolbar">
         <div>
           <h3>已删除操盘账号（{{ configDetail?.deletedAccounts?.length ?? 0 }}）</h3>
-          <p>显示删除前最后保存的余额。</p>
+          <p>显示删除前最后保存的余额及最后成功获取余额的时间。</p>
         </div>
         <el-button size="small" @click="loadConfigDetail(true)">刷新</el-button>
       </div>
@@ -403,6 +403,7 @@ onMounted(() => {
             <div class="providers flex flex-wrap admin-deleted-accounts">
               <div v-for="card in group.cards" :key="card.account.accountId" class="admin-deleted-accounts__item">
                 <AccountCard :account="card.account" readonly preview />
+                <p>余额最后成功更新：{{ card.balanceUpdatedAtText }}</p>
                 <p>删除于 {{ card.deletedAt ? new Date(card.deletedAt).toLocaleString() : '—' }}</p>
               </div>
             </div>

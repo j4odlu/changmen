@@ -150,6 +150,40 @@ describe("refreshAccountBalance keep last good", () => {
     pmAccountShowsUnlockPending.mockReturnValue(false);
   });
 
+  it("records a successful zero balance and retains its success time through failed refreshes and reload", async () => {
+    const { refreshAccountBalance } = await import("./balanceRefresh");
+    const acc = new PlatformAccount({ accountId: 7, playerName: "ob", provider: "OB" });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1790000000000);
+    try {
+      getBalance.mockResolvedValueOnce({ balance: 0, currency: "CNY" });
+      await refreshAccountBalance({} as never, acc);
+      expect(acc.balance).toBe(0);
+      expect(acc.balanceUpdatedAt).toBe(1790000000000);
+      clock.mockReturnValue(1790000001000);
+      for (const error of ["network reset", "TOKEN ERROR"]) {
+        getBalance.mockRejectedValueOnce(new Error(error));
+        await refreshAccountBalance({} as never, acc);
+        expect(acc.balanceUpdatedAt).toBe(1790000000000);
+      }
+      const restored = new PlatformAccount(acc.toJSON());
+      expect(restored.balanceUpdatedAt).toBe(1790000000000);
+      restored.applyPatch({ description: "edited", updateTime: Date.now() });
+      expect(restored.balanceUpdatedAt).toBe(1790000000000);
+    }
+    finally { clock.mockRestore(); }
+  });
+
+  it.each([undefined, null, "0", NaN, Infinity])("does not advance the success time for malformed balance %s", async (balance) => {
+    const { refreshAccountBalance } = await import("./balanceRefresh");
+    const acc = new PlatformAccount({ accountId: 7, playerName: "ob", provider: "OB", balanceUpdatedAt: 123 });
+    acc.balance = 7;
+    getBalance.mockResolvedValueOnce({ balance });
+    await refreshAccountBalance({} as never, acc);
+    expect(acc.balance).toBe(7);
+    expect(acc.balanceUpdatedAt).toBe(123);
+    expect(updateBalance).not.toHaveBeenCalled();
+  });
+
   it.each(["network reset", "OB 余额响应缺失或格式异常"])("keeps previous balance without saving zero on %s", async (reason) => {
     getBalance.mockRejectedValue(new Error(reason));
     const { refreshAccountBalance } = await import("./balanceRefresh");

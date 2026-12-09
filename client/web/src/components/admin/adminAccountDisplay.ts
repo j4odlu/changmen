@@ -55,6 +55,7 @@ export function adminAccountToPlatformAccount(acc: AdminAccountDetail): Platform
     city: acc.city,
     lastOdds: acc.lastOdds,
     updateTime: acc.updateTime,
+    balanceUpdatedAt: acc.balanceUpdatedAt,
     venueMemberId: acc.venueMemberId,
     venueAccountName: acc.venueAccountName,
   });
@@ -75,9 +76,13 @@ export function buildAdminDeletedAccountCards(accounts: readonly AdminAccountDet
     .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0) || b.accountId - a.accountId)
     .map((row) => {
       const reason = row.deleteDescription?.trim();
+      const balanceDate = typeof row.balanceUpdatedAt === "number" && row.balanceUpdatedAt > 0
+        ? new Date(row.balanceUpdatedAt) : null;
       return {
         account: adminAccountToPlatformAccount(row),
         deletedAt: row.deletedAt,
+        balanceUpdatedAtText: balanceDate && Number.isFinite(balanceDate.getTime())
+          ? balanceDate.toLocaleString() : "暂无记录",
         deletionLabel: row.deletionType === "loss" ? "账户被黑自动删除"
           : row.deletionType === "manual" ? "正常删除" : reason ? "其他原因删除" : "删除原因未记录",
       };

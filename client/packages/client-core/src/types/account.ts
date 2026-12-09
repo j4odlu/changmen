@@ -19,6 +19,8 @@ export interface AccountRecord {
   credit?: number;
   currency?: AccountCurrency | string;
   updateTime?: number;
+  /** [changmen 扩展] 最后成功获取有效余额的时间（毫秒），失败/编辑/删除不更新。 */
+  balanceUpdatedAt?: number;
   loadingBalance?: boolean;
   active?: boolean;
   today?: number;

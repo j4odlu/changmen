@@ -7,6 +7,7 @@ import {
   fetchPlayersByIds,
   fetchDeletedAccountRecordsByOwner,
   saveAccountRecordsForOwner,
+  updatePlayerBalanceRow,
 } from "./player_store.js";
 
 const queryMock = vi.fn();
@@ -20,6 +21,20 @@ describe("player_store batch SQL", () => {
   beforeEach(() => {
     queryMock.mockReset();
     queryMock.mockResolvedValue({ rows: [], rowCount: 1 });
+  });
+
+  it("atomically stores the balance success time with a valid zero balance", async () => {
+    queryMock.mockResolvedValueOnce({ rows: [{ id: 7, total_balance: 0 }] });
+    await updatePlayerBalanceRow(7, 0, "owner");
+    const [sql, params] = queryMock.mock.calls[0];
+    expect(sql).toContain("jsonb_build_object('balanceUpdatedAt', $3::bigint)");
+    expect(sql).toContain("deleted_at IS NULL AND owner_user_id = $4::uuid");
+    expect(params).toEqual([7, 0, expect.any(Number), "owner"]);
+  });
+
+  it.each([undefined, null, true, "", " ", NaN, Infinity, {}, []])("does not write a balance or success time for invalid input %s", async balance => {
+    expect(await updatePlayerBalanceRow(7, balance, "owner")).toBeNull();
+    expect(queryMock).not.toHaveBeenCalled();
   });
 
   it("projects the persisted deletion reason separately and overrides account-data notes", async () => {

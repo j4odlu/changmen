@@ -77,6 +77,8 @@ export interface AdminAccountDetail {
   gatewayHost: string;
   hasCredentials: boolean;
   updateTime: number;
+  /** 最后成功获取余额的毫秒时间戳，历史账号可能没有记录。 */
+  balanceUpdatedAt?: number;
   /** [changmen 扩展] 场馆会员 ID */
   venueMemberId?: string;
   /** [changmen 扩展] 场馆登录名 */

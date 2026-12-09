@@ -79,6 +79,16 @@ describe("buildAdminAccountDisplayRows", () => {
 });
 
 describe("buildAdminDeletedAccountCards", () => {
+  it("shows only the dedicated balance success time, independently of account edits and deletion", () => {
+    const successAt = new Date(2026, 11, 9, 10, 5, 30).getTime();
+    const [card] = buildAdminDeletedAccountCards([account({ balanceUpdatedAt: successAt, updateTime: successAt + 5000, deletedAt: successAt + 10000 })]);
+    expect(card.balanceUpdatedAtText).toBe(new Date(successAt).toLocaleString());
+    expect(card.account.balanceUpdatedAt).toBe(successAt);
+  });
+  it.each([undefined, 0, -1, NaN, Infinity, 9e20])("does not invent a success time for absent/invalid timestamp %s", (balanceUpdatedAt) => {
+    const [card] = buildAdminDeletedAccountCards([account({ balanceUpdatedAt, updateTime: Date.now(), deletedAt: Date.now() })]);
+    expect(card.balanceUpdatedAtText).toBe("暂无记录");
+  });
   it.each([
     ["manual", "账户被黑", "正常删除"],
     ["loss", "正常删除", "账户被黑自动删除"],

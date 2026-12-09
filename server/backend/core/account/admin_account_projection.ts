@@ -66,6 +66,8 @@ export interface AdminAccountDto {
   gatewayHost: string;
   hasCredentials: boolean;
   updateTime: number;
+  /** 最后成功获取余额的时间；不回退到账号 updated_at。 */
+  balanceUpdatedAt?: number;
   venueMemberId: string | undefined;
   venueAccountName: string | undefined;
   deletedAt: number | null;
@@ -178,6 +180,8 @@ export function sanitizeAccountForAdmin(raw: unknown): AdminAccountDto | null {
     gatewayHost,
     hasCredentials: Boolean(a.token ?? a.Token ?? a.cookie ?? a.Cookie),
     updateTime: Number(a.updateTime ?? a.UpdateTime) || 0,
+    ...(typeof a.balanceUpdatedAt === "number" && Number.isFinite(a.balanceUpdatedAt) && a.balanceUpdatedAt > 0
+      ? { balanceUpdatedAt: a.balanceUpdatedAt } : {}),
     venueMemberId: (() => {
       const v = a.venueMemberId ?? a.venueId;
       return v != null && String(v).trim() ? String(v).trim() : undefined;

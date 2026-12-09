@@ -54,7 +54,7 @@ function compile(source: string) {
   return ts.transpileModule(script.content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 }
 const before = compile(originalAccountDialog), after = compile(readFileSync(filename, "utf8"));
-const json = (value: unknown) => JSON.parse(JSON.stringify(value));
+const json = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => key === "balanceUpdatedAt" ? undefined : v));
 interface DialogState {
   form: AccountEditFormState;
   polyPrivateKey: vue.Ref<string>;
@@ -172,6 +172,12 @@ test("edit deletion confirms and deletes the stored account without saving pendi
   expect(trace).not.toContain("save-accounts");
   expect(props.open).toBe(false);
   expect(state.saving.value).toBe(false);
+});
+
+test("saving a valid venue balance records its success time", async () => {
+  const { state, account } = await setup(false, "OB", true);
+  await state.save();
+  expect(account.balanceUpdatedAt).toBe(Date.now());
 });
 
 test("cancelling deletion preserves the account and edit dialog", async () => {

@@ -5,6 +5,11 @@ const W = `0x${"ab".repeat(20)}`;
 const token = JSON.stringify({ walletAddress: W, privateKey: "synthetic-fixture", junk: 1 });
 
 describe("admin account projection legacy behavior", () => {
+  it("projects the dedicated balance success time without falling back to updateTime or deletedAt", () => {
+    expect(project({ balanceUpdatedAt: 1790000000000, updateTime: 1790000001000, deletedAt: 1790000002000 }).balanceUpdatedAt).toBe(1790000000000);
+    for (const balanceUpdatedAt of [undefined, null, 0, -1, NaN, Infinity, "1790000000000"])
+      expect(project({ balanceUpdatedAt, updateTime: 1790000001000, deletedAt: 1790000002000 })).not.toHaveProperty("balanceUpdatedAt");
+  });
   it("rejects primitives while accepting arrays and other objects", () => {
     for (const input of [undefined, null, false, true, 0, 1, "row", Symbol("fixture"), () => {}]) expect(project(input)).toBeNull();
     for (const input of [[], {}, new Date(0)]) {

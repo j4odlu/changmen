@@ -15,6 +15,10 @@ const deletionSlot = `      <template v-if="canDelete" #after-pause>
 const readCurrent = (file: string) => readFileSync(join(process.cwd(), "src/components/account", file), "utf8").replaceAll("\r\n", "\n");
 const read = (file: string): string => {
   let source = readCurrent(file);
+  if (file === "accountEditSave.ts") {
+    // The new success timestamp is covered by save/refresh behavior tests.
+    source = source.replace(/^.*balanceUpdatedAt:.*\n/gm, "");
+  }
   if (file === "AccountEditDialog.vue") {
     // Keep the historical extraction proof scoped to existing code. The new deletion
     // handler is exercised through the compiled component in the wiring tests.

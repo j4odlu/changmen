@@ -67,8 +67,14 @@ describe("client account service business boundaries", () => {
   it("keeps PF identity protection and ownership before balance writes", async () => {
     const denied = { ok: false, msg: "not owned" }; ports.owned.mockResolvedValueOnce(denied); expect(await service.handleUpdateBalance({ playerId: 7, balance: 9 }, "u")).toBe(denied); ports.owned.mockResolvedValueOnce({ ok: true, player: player({ provider: "PredictFun" }) }); expect((await service.handleUpdateBalance({ playerId: 7, balance: 9 }, "u")).ok).toBe(false); expect(account.updatePlayerBalance).not.toHaveBeenCalled();
   });
-  it("retains finite-free balance conversion and the existing no-user lookup path", async () => {
-    await service.handleUpdateBalance({ playerId: "7", balance: Infinity }, "u"); expect(account.updatePlayerBalance).toHaveBeenCalledWith("7", Infinity, "u"); ports.owned.mockClear(); account.getPlayer.mockResolvedValue({ id: 7 }); await service.handleUpdateBalance({ playerId: 7, balance: "9" }, ""); expect(ports.owned).not.toHaveBeenCalled(); expect(account.getPlayer).toHaveBeenCalledWith(7);
+  it("rejects non-finite balances while preserving numeric strings and the no-user lookup path", async () => {
+    expect((await service.handleUpdateBalance({ playerId: "7", balance: Infinity }, "u")).ok).toBe(false);
+    expect(account.updatePlayerBalance).not.toHaveBeenCalled();
+    account.getPlayer.mockResolvedValue({ id: 7 });
+    await service.handleUpdateBalance({ playerId: 7, balance: "9" }, "");
+    expect(ports.owned).not.toHaveBeenCalled();
+    expect(account.getPlayer).toHaveBeenCalledWith(7);
+    expect(account.updatePlayerBalance).toHaveBeenCalledWith(7, 9, "");
   });
   it("soft deletes only the owned account and retains financial history", async () => {
     account.deletePlayer.mockResolvedValue(true);

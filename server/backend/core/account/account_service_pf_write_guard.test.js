@@ -172,6 +172,43 @@ describe("PredictFun client write guard", () => {
     expect(accountStore.updatePlayerBalance).not.toHaveBeenCalled();
   });
 
+  it.each([null, "", " ", true, {}, Infinity, "Infinity"])("rejects malformed balance %s before recording a success time", async balance => {
+    const service = await import("./account_service.js");
+    const storage = await import("./account_store.js");
+    expect((await service.handleUpdateBalance({ playerId: 42, balance }, "u1")).ok).toBe(false);
+    expect(storage.updatePlayerBalance).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 500, 9000])("keeps the persisted balance/time snapshot during an ACCOUNT save with timestamp %s", async balanceUpdatedAt => {
+    const service = await import("./account_service.js");
+    const storage = await import("../db/store.js");
+    const ownership = await import("./player_ownership.js");
+    const player = { id: 42, provider: "OB", totalBalance: 88 };
+    vi.mocked(ownership.assertPlayersOwnedByUser).mockResolvedValueOnce({ ok: true, players: [player] });
+    vi.mocked(storage.saveAccountsTransactionForUser).mockImplementationOnce(async (uid, _rows, prepare) => {
+      const rows = await prepare({ existing: [{ accountId: 42, provider: "OB", balanceUpdatedAt: 1000 }], players: [player] });
+      persistSnapshot(uid, rows);
+      return rows;
+    });
+    expect((await service.handleSaveAccounts([{ accountId: 42, provider: "OB", balance: 1, balanceUpdatedAt }], "u1")).ok).toBe(true);
+    expect(persistSnapshot).toHaveBeenCalledWith("u1", [expect.objectContaining({ balance: 88, balanceUpdatedAt: 1000 })]);
+  });
+
+  it("does not attach a client-only success time to an unchanged stored balance", async () => {
+    const service = await import("./account_service.js");
+    const storage = await import("../db/store.js");
+    const ownership = await import("./player_ownership.js");
+    const player = { id: 42, provider: "OB", totalBalance: 88 };
+    vi.mocked(ownership.assertPlayersOwnedByUser).mockResolvedValueOnce({ ok: true, players: [player] });
+    vi.mocked(storage.saveAccountsTransactionForUser).mockImplementationOnce(async (_uid, _rows, prepare) => {
+      const rows = await prepare({ existing: [{ accountId: 42, provider: "OB" }], players: [player] });
+      expect(rows[0].balance).toBe(88);
+      expect(rows[0]).not.toHaveProperty("balanceUpdatedAt");
+      return rows;
+    });
+    expect((await service.handleSaveAccounts([{ accountId: 42, provider: "OB", balance: 9, balanceUpdatedAt: 9000 }], "u1")).ok).toBe(true);
+  });
+
   it("handleSaveAccounts keeps PredictFun total_balance from players (ignores client 0/omit)", async () => {
     const store = (await import("../esport-api/store.js")).default;
     const { handleSaveAccounts } = await import("./account_service.js");

@@ -628,17 +628,22 @@ export async function updatePlayerBalanceRow(playerId, balance, ownerUserId) {
   const id = Number(playerId);
   if (!Number.isFinite(id) || id <= 0)
     return null;
+  if ((typeof balance !== "number" && typeof balance !== "string")
+    || (typeof balance === "string" && !balance.trim()) || !Number.isFinite(Number(balance)))
+    return null;
   const pool = getPgPool();
   if (!pool)
     return null;
   const now = Date.now();
-  const total = Number(balance) || 0;
+  const total = Number(balance);
   const uid = ownerUserId != null ? String(ownerUserId).trim() : "";
   try {
     const params = uid ? [id, total, now, uid] : [id, total, now];
     const ownerClause = uid ? " AND owner_user_id = $4::uuid" : "";
     const { rows } = await pool.query(
-      `UPDATE players SET total_balance = $2, updated_at = $3
+      `UPDATE players SET total_balance = $2, updated_at = $3,
+         account_data = COALESCE(account_data, '{}'::jsonb)
+           || jsonb_build_object('balanceUpdatedAt', $3::bigint)
        WHERE id = $1 AND deleted_at IS NULL${ownerClause}
        RETURNING ${PLAYER_SELECT}`,
       params,

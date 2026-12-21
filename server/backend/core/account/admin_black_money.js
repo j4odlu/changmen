@@ -51,6 +51,10 @@ export async function listAdminBlackMoney(body, caller) {
         ? Number(row.account_balance)
         : null,
       accountCurrency: resolveAccountCurrency(row.provider, row.account_currency),
+      balanceUpdatedAt: Number.isSafeInteger(row.balance_updated_at) && row.balance_updated_at > 0
+        && Number.isFinite(new Date(row.balance_updated_at).getTime())
+        ? row.balance_updated_at
+        : null,
       money: Number(row.money) || 0,
       currency: String(row.currency || "CNY"),
       description: String(row.description || ""),

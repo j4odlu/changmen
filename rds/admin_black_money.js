@@ -36,6 +36,7 @@ export async function fetchAdminBlackMoney(query) {
         WHEN jsonb_typeof(p.account_data->'balanceUpdatedAt') = 'number'
           AND (p.account_data->>'balanceUpdatedAt') ~ '^[1-9][0-9]*$'
         THEN p.total_balance END AS account_balance,
+      p.account_data->'balanceUpdatedAt' AS balance_updated_at,
       COALESCE(p.account_data->>'currency', p.account_data->>'Currency') AS account_currency,
       m.money, m.currency, m.description, m.create_at, m.updated_at
     ${from}

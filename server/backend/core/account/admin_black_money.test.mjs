@@ -61,6 +61,15 @@ describe("黑钱查询权限与筛选", () => {
     expect(list[1]).toMatchObject({ accountBalance: 0, accountCurrency: "USDT" });
     expect(list[2].accountBalance).toBeNull();
   });
+  it("uses only valid successful balance timestamps, never the log edit time", async () => {
+    ports.query.mockResolvedValue({ list: [1730000000123, null, 0, -1, "invalid", 9000000000000000].map(time => ({
+      balance_updated_at: time,
+      updated_at: 1740000000000,
+      account_balance: 0,
+    })) });
+    const { list } = await listAdminBlackMoney({}, admin);
+    expect(list.map(row => row.balanceUpdatedAt)).toEqual([1730000000123, null, null, null, null, null]);
+  });
   it("handles leap months and defaults to the current local month", async () => {
     await listAdminBlackMoney({ month: "2024-02" }, admin);
     expect(ports.query).toHaveBeenLastCalledWith(expect.objectContaining({ startAt: new Date(2024, 1, 1).getTime(), endAt: new Date(2024, 2, 1).getTime() }));

@@ -34,13 +34,16 @@ await withTemporaryPostgres(async () => {
     await test("each loss shows the latest saved balance including confirmed zero", async () => {
       const balances = async () => (await query({ userId: a })).list.map(row => row.account_balance);
       assert.deepEqual(await balances(), [null, null, null]);
+      assert.equal((await query({ userId: a })).list[0].balance_updated_at, null);
       await pool.query("UPDATE players SET total_balance=345 WHERE id=1");
       assert.deepEqual(await balances(), [null, null, null]);
       await pool.query(`UPDATE players SET total_balance=123.45, account_data='{"currency":"CNY","balanceUpdatedAt":123,"balance":99}' WHERE id=1`);
       assert.deepEqual(await balances(), [123.45, 123.45, 123.45]);
       assert.equal((await query({ userId: a })).list[0].account_currency, "CNY");
-      await pool.query("UPDATE players SET total_balance=0 WHERE id=1");
+      assert.deepEqual((await query({ userId: a })).list.map(row => row.balance_updated_at), [123, 123, 123]);
+      await pool.query("UPDATE players SET total_balance=0, account_data=jsonb_set(account_data, '{balanceUpdatedAt}', '1740000000123') WHERE id=1");
       assert.deepEqual(await balances(), [0, 0, 0]);
+      assert.equal((await query({ userId: a })).list[0].balance_updated_at, 1740000000123);
     });
     await test("PredictFun uses the ledger with legacy credit fallback", async () => {
       await pool.query("UPDATE players SET provider='PredictFun', credit=12 WHERE id=2");
@@ -82,6 +85,7 @@ await withTemporaryPostgres(async () => {
       assert.equal(data.total, 3); assert.equal(data.list[0].player_name, "");
       assert.equal(data.list[0].provider, "");
       assert.equal(data.list[0].account_balance, null);
+      assert.equal(data.list[0].balance_updated_at, null);
     });
   }
   finally { await pool.end(); }

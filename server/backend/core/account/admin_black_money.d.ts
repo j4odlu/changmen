@@ -13,6 +13,7 @@ export function listAdminBlackMoney(body: Record<string, unknown>, caller: {
     platformName: string;
     provider: string;
     accountBalance: number | null;
+    balanceUpdatedAt: number | null;
     accountCurrency: string;
     money: number;
     currency: string;

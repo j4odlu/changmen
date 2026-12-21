@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AdminBlackMoneyPage, TeamRow } from "@/api/admin";
 import type { AdminUserRow } from "@/types/admin";
-import { formatDate } from "@changmen/client-core/shared/format";
+import { formatDate, formatOrderTime } from "@changmen/client-core/shared/format";
 import { computed, onMounted, reactive, ref } from "vue";
 import { getAdminBlackMoney, getAdminUsers, getTeams } from "@/api/admin";
 import MoneyEvidenceDialog from "@/components/account/MoneyEvidenceDialog.vue";
@@ -134,6 +134,11 @@ onMounted(async () => {
             <el-table-column prop="accountBalance" label="账号余额" min-width="130" align="right">
               <template #default="{ row }">
                 {{ row.accountBalance == null ? '—' : `${row.accountCurrency} ${row.accountBalance.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}` }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="balanceUpdatedAt" label="余额最后更新时间" width="175">
+              <template #default="{ row }">
+                {{ formatOrderTime(row.balanceUpdatedAt) || '—' }}
               </template>
             </el-table-column>
             <el-table-column label="被黑金额" min-width="130" align="right">

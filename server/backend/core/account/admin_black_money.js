@@ -1,4 +1,5 @@
 import { fetchAdminBlackMoney } from "@changmen/db";
+import { resolveAccountCurrency } from "@changmen/shared/currency";
 import { assertLeaderOrAdmin } from "../auth/admin_auth.js";
 import { getAdminMonthReportScope } from "../auth/role_filter.js";
 
@@ -46,6 +47,10 @@ export async function listAdminBlackMoney(body, caller) {
       playerName: String(row.player_name || ""),
       platformName: String(row.platform_name || ""),
       provider: String(row.provider || ""),
+      accountBalance: row.account_balance != null && Number.isFinite(Number(row.account_balance))
+        ? Number(row.account_balance)
+        : null,
+      accountCurrency: resolveAccountCurrency(row.provider, row.account_currency),
       money: Number(row.money) || 0,
       currency: String(row.currency || "CNY"),
       description: String(row.description || ""),

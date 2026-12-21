@@ -131,6 +131,11 @@ onMounted(async () => {
               </template>
             </el-table-column>
             <el-table-column prop="playerId" label="账号ID" width="90" />
+            <el-table-column prop="accountBalance" label="账号余额" min-width="130" align="right">
+              <template #default="{ row }">
+                {{ row.accountBalance == null ? '—' : `${row.accountCurrency} ${row.accountBalance.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}` }}
+              </template>
+            </el-table-column>
             <el-table-column label="被黑金额" min-width="130" align="right">
               <template #default="{ row }">
                 {{ row.currency }} {{ row.money.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }}

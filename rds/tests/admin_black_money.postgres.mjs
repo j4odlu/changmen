@@ -12,7 +12,7 @@ await withTemporaryPostgres(async () => {
   const query = filters => fetchAdminBlackMoney({ pageIndex: 1, pageSize: 20, ...filters });
   try {
     await pool.query(`CREATE TABLE profiles (id uuid PRIMARY KEY, user_name text);
-      CREATE TABLE players (id bigint PRIMARY KEY, owner_user_id uuid, player_name text, platform_name text, provider text, deleted_at bigint, account_data jsonb DEFAULT '{}');
+      CREATE TABLE players (id bigint PRIMARY KEY, owner_user_id uuid, player_name text, platform_name text, provider text, deleted_at bigint, account_data jsonb DEFAULT '{}', total_balance numeric DEFAULT 0, credit numeric DEFAULT 0);
       CREATE TABLE money_logs (id bigint PRIMARY KEY, user_id uuid, player_id bigint, type text, money float8, currency text, description text, create_at bigint, updated_at bigint)`);
     await pool.query("INSERT INTO profiles VALUES ($1,'甲'),($2,'乙')", [a, b]);
     await pool.query("INSERT INTO players (id,owner_user_id,player_name,platform_name,provider,deleted_at) VALUES (1,$1,'已注销账号','平台甲','OB',1),(2,$2,'另一个账号','平台乙','IM',NULL)", [a, b]);
@@ -30,6 +30,24 @@ await withTemporaryPostgres(async () => {
       assert.equal((await query({ userId: a, pageSize: 1, pageIndex: 2 })).list[0].id, 2);
       const empty = await query({ userId: a, pageIndex: 99 });
       assert.equal(empty.total, 3); assert.deepEqual(empty.list, []);
+    });
+    await test("each loss shows the latest saved balance including confirmed zero", async () => {
+      const balances = async () => (await query({ userId: a })).list.map(row => row.account_balance);
+      assert.deepEqual(await balances(), [null, null, null]);
+      await pool.query("UPDATE players SET total_balance=345 WHERE id=1");
+      assert.deepEqual(await balances(), [null, null, null]);
+      await pool.query(`UPDATE players SET total_balance=123.45, account_data='{"currency":"CNY","balanceUpdatedAt":123,"balance":99}' WHERE id=1`);
+      assert.deepEqual(await balances(), [123.45, 123.45, 123.45]);
+      assert.equal((await query({ userId: a })).list[0].account_currency, "CNY");
+      await pool.query("UPDATE players SET total_balance=0 WHERE id=1");
+      assert.deepEqual(await balances(), [0, 0, 0]);
+    });
+    await test("PredictFun uses the ledger with legacy credit fallback", async () => {
+      await pool.query("UPDATE players SET provider='PredictFun', credit=12 WHERE id=2");
+      assert.equal((await query({ userId: b })).list[0].account_balance, 12);
+      await pool.query("UPDATE players SET total_balance=34 WHERE id=2");
+      assert.equal((await query({ userId: b })).list[0].account_balance, 34);
+      await pool.query("UPDATE players SET provider='IM', credit=0, total_balance=0 WHERE id=2");
     });
     await test("empty scopes never widen to all users and user scopes intersect", async () => {
       assert.equal((await query({ userIds: [] })).total, 0);
@@ -59,10 +77,11 @@ await withTemporaryPostgres(async () => {
     });
     await test("soft-deleted and missing accounts retain records without joining another owner's account", async () => {
       assert.equal((await query({ userId: a })).list[0].player_name, "已注销账号");
-      await pool.query("UPDATE players SET owner_user_id=$1 WHERE id=1", [b]);
+      await pool.query(`UPDATE players SET owner_user_id=$1, total_balance=777, account_data='{"balanceUpdatedAt":123}' WHERE id=1`, [b]);
       const data = await query({ userId: a });
       assert.equal(data.total, 3); assert.equal(data.list[0].player_name, "");
       assert.equal(data.list[0].provider, "");
+      assert.equal(data.list[0].account_balance, null);
     });
   }
   finally { await pool.end(); }

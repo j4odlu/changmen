@@ -12,6 +12,8 @@ export function listAdminBlackMoney(body: Record<string, unknown>, caller: {
     playerName: string;
     platformName: string;
     provider: string;
+    accountBalance: number | null;
+    accountCurrency: string;
     money: number;
     currency: string;
     description: string;

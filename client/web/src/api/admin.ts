@@ -25,6 +25,8 @@ export interface AdminBlackMoneyRow {
   playerName: string;
   platformName: string;
   provider: string;
+  accountBalance: number | null;
+  accountCurrency: string;
   money: number;
   currency: string;
   description: string;

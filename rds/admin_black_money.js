@@ -30,6 +30,13 @@ export async function fetchAdminBlackMoney(query) {
     SELECT m.id, m.user_id, COALESCE(u.user_name, '') AS user_name,
       m.player_id, COALESCE(NULLIF(BTRIM(p.account_data->>'venueAccountName'), ''), p.player_name, '') AS player_name,
       COALESCE(p.platform_name, '') AS platform_name, COALESCE(p.provider, '') AS provider,
+      -- PredictFun uses the server ledger. Other accounts need a confirmed refresh.
+      CASE WHEN lower(p.provider) = 'predictfun' THEN
+        CASE WHEN COALESCE(p.total_balance, 0) = 0 AND p.credit > 0 THEN p.credit ELSE p.total_balance END
+        WHEN jsonb_typeof(p.account_data->'balanceUpdatedAt') = 'number'
+          AND (p.account_data->>'balanceUpdatedAt') ~ '^[1-9][0-9]*$'
+        THEN p.total_balance END AS account_balance,
+      COALESCE(p.account_data->>'currency', p.account_data->>'Currency') AS account_currency,
       m.money, m.currency, m.description, m.create_at, m.updated_at
     ${from}
   ), page AS (

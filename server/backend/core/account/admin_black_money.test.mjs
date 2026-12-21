@@ -50,6 +50,17 @@ describe("黑钱查询权限与筛选", () => {
     expect(result.list[0]).toMatchObject({ id: 7, playerId: 9, money: 12, currency: "USDT", description: "测试" });
     expect(result.total).toBe(1);
   });
+  it("keeps zero distinct from unknown and uses the account currency independently", async () => {
+    ports.query.mockResolvedValue({ list: [
+      { account_balance: "12.5", account_currency: "CNY", currency: "USDT" },
+      { account_balance: 0, provider: "PredictFun" },
+      { account_balance: null },
+    ] });
+    const { list } = await listAdminBlackMoney({}, admin);
+    expect(list[0]).toMatchObject({ accountBalance: 12.5, accountCurrency: "CNY", currency: "USDT" });
+    expect(list[1]).toMatchObject({ accountBalance: 0, accountCurrency: "USDT" });
+    expect(list[2].accountBalance).toBeNull();
+  });
   it("handles leap months and defaults to the current local month", async () => {
     await listAdminBlackMoney({ month: "2024-02" }, admin);
     expect(ports.query).toHaveBeenLastCalledWith(expect.objectContaining({ startAt: new Date(2024, 1, 1).getTime(), endAt: new Date(2024, 2, 1).getTime() }));

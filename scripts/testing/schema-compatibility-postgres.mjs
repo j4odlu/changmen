@@ -93,7 +93,7 @@ await withTemporaryPostgres(async ({ temporary }) => {
     await pool.query("INSERT INTO value_signals(match_id,sharp_platform,soft_platform,soft_side,edge,status) VALUES(41,'PB','OB','Home',0.05,'open')");
     await pool.query("SELECT setval('client_matches_id_seq',12345)");
     let original = await business();
-    const originalLedger = await ledger();
+    let originalLedger = await ledger();
     let oldResult;
     await check("fixed published consumers and candidate read identical legacy rows and wire field types", async () => {
       oldResult = await consumer(oldRoot);
@@ -113,6 +113,19 @@ await withTemporaryPostgres(async ({ temporary }) => {
       assert.deepEqual(result.profile.preferences, { keep: true });
       assert.deepEqual(await consumer(oldRoot), result);
       original = await business(); oldResult = result;
+    });
+    await check("explicit additive team hierarchy migration applies only the requested SQL and one atomic ledger record", async () => {
+      const sql = readFileSync(new URL("../../rds/assets/migrations/046_team_hierarchy.sql", import.meta.url), "utf8");
+      const before = await ledger();
+      assert.deepEqual(await migrate(["046_team_hierarchy.sql"], { "046_team_hierarchy.sql": sql }), ["046_team_hierarchy.sql"]);
+      assert.deepEqual(await business(), original);
+      const records = await ledger();
+      assert.deepEqual(records.filter(row => row.name !== "046_team_hierarchy.sql"), before);
+      assert.equal(records.length, before.length + 1);
+      assert.equal(records.find(row => row.name === "046_team_hierarchy.sql").checksum, baseline.migrations["046_team_hierarchy.sql"]);
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM teams WHERE parent_team_id IS NOT NULL")).rows[0].n, 0);
+      await verify();
+      originalLedger = records;
     });
     await check("future required fields fail before upgrade without changing business data or the ledger", async () => {
       await assert.rejects(verify(expanded), /columns.users.round4_optional_note: missing/);

@@ -1254,7 +1254,8 @@ export async function fetchOrdersForProfitAggregate(dateKey) {
   try {
     const { rows } = await pool.query(
       `SELECT id, user_id, player_id, order_id, link, create_at, money, bet_money, status, provider, raw
-       FROM ${analyticsOrdersRelation()} WHERE ${sqlOrderBelongsToRange(1, 2)}`,
+       FROM ${analyticsOrdersRelation()} WHERE (${sqlOrderBelongsToRange(1, 2)})
+         AND user_id NOT IN (SELECT id FROM users WHERE metadata->>'adminDeletedAt' IS NOT NULL)`,
       [dayStart, dayEnd],
     );
     return rows || [];

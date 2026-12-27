@@ -1,22 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  available: true, query: vi.fn(), ready: vi.fn(), profile: vi.fn(), insert: vi.fn(),
+  available: true, tx: vi.fn(), evict: vi.fn(), query: vi.fn(), ready: vi.fn(), profile: vi.fn(), insert: vi.fn(),
   rename: vi.fn(), admin: vi.fn(), role: vi.fn(), team: vi.fn(), teams: vi.fn(),
   deleteTeam: vi.fn(), reload: vi.fn(), visible: vi.fn(),
 }));
-vi.mock("../../../../rds/rds/common.js", async original => ({ ...await original(), getPgPool: () => m.available ? { query: m.query } : null }));
+vi.mock("../../../../rds/rds/common.js", async original => ({ ...await original(), getPgPool: () => m.available ? { query: m.query, connect: async () => ({ query: m.tx, release() {} }) } : null }));
 vi.mock("../../../../rds/pg_pool.js", async original => ({ ...await original(), ensurePgPoolReady: (...args) => m.ready(...args) }));
 vi.mock("../../../../rds/rds/profile_store.js", async original => ({ ...await original(), insertProfile: (...args) => m.insert(...args) }));
 vi.mock("@changmen/db", async original => ({
-  ...await original(), getPgPool: () => m.available ? { query: m.query } : null,
+  ...await original(), getPgPool: () => m.available ? { query: m.query, connect: async () => ({ query: m.tx, release() {} }) } : null,
   ensurePgPoolReady: (...args) => m.ready(...args), insertProfile: (...args) => m.insert(...args),
   fetchProfileById: (...args) => m.profile(...args), updateUserName: (...args) => m.rename(...args),
   updateUserIsAdmin: (...args) => m.admin(...args), updateUserRole: (...args) => m.role(...args),
   updateUserTeamId: (...args) => m.team(...args), fetchTeams: (...args) => m.teams(...args),
   deleteTeam: (...args) => m.deleteTeam(...args),
 }));
-vi.mock("../db/store.js", () => ({ loadProfileById: (...args) => m.reload(...args), listProfileRows: () => [], loadAccountsForUser: async () => [] }));
+vi.mock("../db/store.js", () => ({ evictArchivedProfile: m.evict, loadProfileById: (...args) => m.reload(...args), listProfileRows: () => [], loadAccountsForUser: async () => [] }));
 vi.mock("../esport-api/store.js", () => ({ default: {} }));
 vi.mock("../auth/role_filter.js", () => ({ getVisibleUserIds: (...args) => m.visible(...args), filterProfiles: x => x, resolveVisibleUserIds: () => null }));
 
@@ -27,6 +27,8 @@ beforeEach(() => {
   vi.resetAllMocks(); m.available = true;
   m.ready.mockResolvedValue(undefined);
   m.query.mockResolvedValue({ rows: [], rowCount: 1 });
+  m.tx.mockImplementation(async sql => ({ rows: sql.includes("AS target")
+    ? [{ id: "u", target: true, user_name: "alice", is_admin: false }] : [] }));
   m.insert.mockResolvedValue(true);
   m.profile.mockResolvedValue({ id: "u", user_name: "alice", is_admin: false, role: "user", team_id: null });
   for (const fn of [m.rename, m.admin, m.role, m.team, m.deleteTeam]) fn.mockResolvedValue(true);
@@ -45,7 +47,7 @@ describe("managed-user route envelopes and aliases", () => {
     ["Client_AdminSetUserRole", { id: "u", role: "user" }, { id: "u", userName: "alice", role: "user", teamId: null, isAdmin: 0 }],
     ["Client_AdminDeleteTeam", { teamId: "t1" }, { id: "t1" }],
   ])("retains serialized success output for %s", async (action, body, info) => {
-    m.query.mockImplementation(async sql => ({ rows: /FROM users WHERE id/.test(sql) ? [{ user_name: "alice", is_admin: false }] : [], rowCount: 1 }));
+    m.query.mockImplementation(async sql => ({ rows: /FROM users WHERE id|RETURNING user_name/.test(sql) ? [{ user_name: "alice", is_admin: false }] : [], rowCount: 1 }));
     expect(await wire(action, body)).toEqual({ success: 1, msg: "ok", info });
   });
   it.each([
@@ -111,7 +113,10 @@ describe("managed users: compatibility before database extraction", () => {
   it("deletes a non-admin with the original response and no extra cache reload", async () => {
     m.query.mockResolvedValueOnce({ rows: [{ user_name: "alice", is_admin: false }] });
     expect(await deleteAdminUser(" u ")).toEqual({ id: "u", userName: "alice" });
-    expect(m.query.mock.calls[1]).toEqual(["DELETE FROM users WHERE id = $1", ["u"]]); expect(m.reload).not.toHaveBeenCalled();
+    expect(m.tx.mock.calls.some(([sql]) => sql.includes("DELETE FROM users"))).toBe(false);
+    expect(m.tx.mock.calls.at(-1)[0]).toBe("COMMIT");
+    expect(m.evict).toHaveBeenCalledWith("u");
+    expect(m.reload).not.toHaveBeenCalled();
   });
   it("refuses to delete the last administrator", async () => {
     m.query.mockResolvedValueOnce({ rows: [{ user_name: "admin", is_admin: true }] }).mockResolvedValueOnce({ rows: [{ n: 1 }] });
@@ -119,7 +124,10 @@ describe("managed users: compatibility before database extraction", () => {
   });
   it("can delete an administrator when another remains", async () => {
     m.query.mockResolvedValueOnce({ rows: [{ user_name: "admin", is_admin: true }] }).mockResolvedValueOnce({ rows: [{ n: 2 }] });
-    expect(await deleteAdminUser("u")).toEqual({ id: "u", userName: "admin" }); expect(m.query).toHaveBeenCalledTimes(3);
+    m.tx.mockImplementation(async sql => ({ rows: sql.includes("AS target")
+      ? [{ id: "u", target: true, user_name: "admin", is_admin: true }, { id: "v", is_admin: true }] : [] }));
+    expect(await deleteAdminUser("u")).toEqual({ id: "u", userName: "admin" });
+    expect(m.tx.mock.calls.at(-1)[0]).toBe("COMMIT");
   });
   it("keeps exact-name no-op and case-only rename semantics", async () => {
     m.query.mockResolvedValue({ rows: [{ user_name: "alice" }] });
@@ -137,11 +145,11 @@ describe("managed users: compatibility before database extraction", () => {
     const pending = renameAdminUser("u", "new"); await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     expect(m.reload).not.toHaveBeenCalled(); finish(true); await pending; expect(m.reload).toHaveBeenCalledWith("u");
   });
-  it("password reset respects caller visibility and waits for the original SQL", async () => {
+  it("password reset respects caller visibility and uses a guarded password update", async () => {
     await expect(resetAdminUserPassword("hidden", "123456", { role: "leader" })).rejects.toThrow("无权操作该用户"); expect(m.query).not.toHaveBeenCalled();
     m.query.mockResolvedValueOnce({ rows: [{ user_name: "alice" }] });
     expect(await resetAdminUserPassword("u", "123456", { role: "leader" })).toEqual({ id: "u", userName: "alice" });
-    expect(m.query.mock.calls[1]).toEqual([expect.stringContaining("crypt($2, gen_salt('bf', 12))"), ["u", "123456", expect.any(Number)]]);
+    expect(m.query.mock.calls[0]).toEqual([expect.stringContaining("crypt($2, gen_salt('bf', 12))"), ["u", "123456", expect.any(Number)]]);
   });
   it("retains admin no-op and last-admin protections", async () => {
     expect(await setAdminUserAdmin("u", false)).toEqual({ id: "u", userName: "alice", isAdmin: 0 }); expect(m.admin).not.toHaveBeenCalled();

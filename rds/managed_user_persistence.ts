@@ -4,6 +4,7 @@ interface ManagedIdentity extends Record<string, unknown> { user_name: unknown; 
 interface ManagedCount extends Record<string, unknown> { n: number }
 
 import crypto from "node:crypto";
+import { evictDeletedUserSessions } from "./rds/auth_store.js";
 import { getPgPool } from "./rds/common.js";
 import { ensurePgPoolReady } from "./pg_pool.js";
 import { insertProfile } from "./rds/profile_store.js";
@@ -40,7 +41,7 @@ export async function createManagedUser(name: string, password: string, now: unk
 
 export async function readManagedUserIdentity(id: unknown): Promise<ManagedIdentity | null> {
   const pool = await requirePool();
-  const { rows } = await pool.query<ManagedIdentity>("SELECT user_name, is_admin FROM users WHERE id = $1", [id]);
+  const { rows } = await pool.query<ManagedIdentity>("SELECT user_name, is_admin FROM users WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL", [id]);
   return rows[0] || null;
 }
 
@@ -50,16 +51,80 @@ export async function hasManagedUserName(name: unknown, excludingId: unknown): P
   return rows.length > 0;
 }
 
-export async function deleteManagedUser(id: unknown): Promise<void> {
-  const pool = await requirePool();
-  await pool.query("DELETE FROM users WHERE id = $1", [id]);
+/** Preserve the UUID and all financial references. The archive suffix is outside the login-name alphabet. */
+export async function deleteManagedUser(id: unknown, operatorId?: unknown): Promise<string> {
+  const client = await (await requirePool()).connect();
+  let archivedId: string;
+  try {
+    await client.query("BEGIN");
+    // Lock administrators in a stable order so two deletes cannot remove the final admin.
+    const { rows } = await client.query<{ id: string; target: boolean; is_admin: boolean; user_name: string }>(
+      `SELECT id, id = $1 AS target, is_admin, user_name FROM users
+       WHERE (id = $1 OR is_admin) AND metadata->>'adminDeletedAt' IS NULL
+       ORDER BY id FOR UPDATE`, [id],
+    );
+    const user = rows.find(row => row.target);
+    if (!user) throw storageError("ADMIN_USER_MISSING");
+    archivedId = user.id;
+    if (archivedId === String(operatorId ?? "").trim().toLowerCase())
+      throw storageError("ADMIN_USER_SELF_DELETE");
+    if (user.is_admin && !rows.some(row => !row.target && row.is_admin))
+      throw storageError("ADMIN_USER_LAST_ADMIN");
+
+    const now = Date.now();
+    const actor = operatorId || null;
+    const archivedName = `${user.user_name}#已注销#${archivedId}`;
+    const marker = JSON.stringify({
+      adminDeletedAt: now, adminDeletedBy: actor, archivedUserName: user.user_name,
+      active_session_id: "logged_out", leaderboardExcluded: true,
+    });
+    await client.query(
+      `UPDATE users SET user_name = $2, password_hash = crypt(gen_random_uuid()::text, gen_salt('bf')),
+        metadata = COALESCE(metadata, '{}'::jsonb) || $3::jsonb, updated_at = $4,
+        is_admin = false, role = 'user', team_id = NULL WHERE id = $1`,
+      [archivedId, archivedName, marker, now],
+    );
+    await client.query("UPDATE profiles SET user_name = $2, updated_at = $3 WHERE id = $1", [archivedId, archivedName, now]);
+    await client.query("DELETE FROM user_team_view_permissions WHERE user_id = $1", [archivedId]);
+    for (const table of ["auth_sessions", "auth_refresh_tokens"]) {
+      await client.query(
+        `UPDATE ${table} SET revoked_at = $2, revoke_reason = 'USER_DELETED'
+         WHERE user_id = $1 AND revoked_at IS NULL`, [archivedId, now],
+      );
+    }
+    // The certificate registry is an optional installation. If installed, revocation and audit must both succeed.
+    const registry = await client.query("SELECT to_regclass('public.client_certificates') AS certificates");
+    if (registry.rows[0]?.certificates) {
+      await client.query(
+        `WITH revoked AS (
+           UPDATE client_certificates SET revoked_at = $2, revoked_by = $3, revoke_reason = '用户已注销'
+           WHERE user_id = $1 AND revoked_at IS NULL RETURNING fingerprint
+         )
+         INSERT INTO client_certificate_audit(actor_id,user_id,fingerprint,operation,created_at,details)
+         SELECT $3,$1,fingerprint,'REVOKE',$2,'{"reason":"用户已注销"}'::jsonb FROM revoked`,
+        [archivedId, now, actor],
+      );
+    }
+    await client.query("COMMIT");
+  }
+  catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+  finally {
+    client.release();
+  }
+  evictDeletedUserSessions(archivedId);
+  return archivedId;
 }
 
 export async function resetManagedUserPassword(id: unknown, password: unknown, now: unknown): Promise<{ userName: string } | null> {
   const pool = await requirePool();
-  const { rows } = await pool.query<ManagedIdentity>("SELECT user_name FROM users WHERE id = $1", [id]);
+  const { rows } = await pool.query<ManagedIdentity>(
+    `UPDATE users SET password_hash = crypt($2, gen_salt('bf', 12)), updated_at = $3
+     WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL RETURNING user_name`, [id, password, now],
+  );
   if (!rows[0]) return null;
-  await pool.query("UPDATE users SET password_hash = crypt($2, gen_salt('bf', 12)), updated_at = $3 WHERE id = $1", [id, password, now]);
   return { userName: String(rows[0].user_name) };
 }
 
@@ -90,7 +155,7 @@ export async function replaceTeamViewIds(userId: string, ids: string[]): Promise
   const client = await (await requirePool()).connect();
   try {
     await client.query("BEGIN");
-    const result = await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    const result = await client.query("SELECT id FROM users WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL FOR UPDATE", [userId]);
     if (!result.rows.length) throw new Error("用户不存在");
     await client.query("DELETE FROM user_team_view_permissions WHERE user_id = $1", [userId]);
     await client.query(

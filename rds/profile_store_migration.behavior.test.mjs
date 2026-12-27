@@ -89,7 +89,7 @@ it("retains deferred metadata merge and error swallowing", async () => {
 });
 it("retains rename transaction order and always releases the client", async () => {
   const m = await load(); expect(await m.updateUserName(12, "new")).toBe(true);
-  expect(h.tx.mock.calls.map(([sql]) => sql)).toEqual(["BEGIN", "UPDATE users SET user_name = $2, updated_at = $3 WHERE id = $1", "UPDATE profiles SET user_name = $2, updated_at = $3 WHERE id = $1", "COMMIT"]);
+  expect(h.tx.mock.calls.map(([sql]) => sql)).toEqual(["BEGIN", "UPDATE users SET user_name = $2, updated_at = $3 WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL", "UPDATE profiles SET user_name = $2, updated_at = $3 WHERE id = $1", "COMMIT"]);
   expect(h.tx.mock.calls[1][1]).toEqual(["12", "new", 1800000000000]); expect(h.release).toHaveBeenCalledTimes(1);
 });
 it.each([1, 2])("rolls back when rename update %i does not affect a row", async index => {

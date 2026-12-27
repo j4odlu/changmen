@@ -100,7 +100,7 @@ export async function authSignIn(userName: unknown, password: unknown, auditCont
   try {
     const { rows } = await pool.query<AuthDatabaseRow>(
       `SELECT id, user_name, password_hash, metadata->>'active_session_id' AS active_session_id FROM users
-       WHERE lower(user_name) = lower($1)
+       WHERE lower(user_name) = lower($1) AND metadata->>'adminDeletedAt' IS NULL
          AND password_hash = crypt($2, password_hash)`,
       [name, pwd],
     );
@@ -120,7 +120,7 @@ export async function authSignIn(userName: unknown, password: unknown, auditCont
     await client.query<AuthDatabaseRow>("BEGIN");
     const locked = await client.query<AuthDatabaseRow>(
       `SELECT id, user_name, password_hash, metadata->>'active_session_id' AS active_session_id
-       FROM users WHERE id = $1 AND password_hash = crypt($2, password_hash) FOR UPDATE`,
+       FROM users WHERE id = $1 AND password_hash = crypt($2, password_hash) AND metadata->>'adminDeletedAt' IS NULL FOR UPDATE`,
       [String(row.id), pwd],
     );
     row = locked.rows[0];
@@ -369,6 +369,13 @@ function _sessionCacheSet(userId: unknown, sessionId: unknown, active: boolean) 
   });
 }
 
+// Deletion is permanent for this UUID. Fence stale reads already in flight at commit.
+const archivedUsers = new Set<string>();
+export function evictDeletedUserSessions(userId: string) {
+  archivedUsers.add(userId);
+  _sessionCacheEvictUser(userId);
+}
+
 function _sessionCacheEvictUser(userId: unknown) {
   const prefix = `${userId}:`;
   for (const key of _sessionCache.keys()) {
@@ -381,12 +388,13 @@ function _sessionCacheEvictUser(userId: unknown) {
  * DB 查询失败（返回 null）时 fail-open：JWT 已通过签名校验则放行，避免 RDS 抖动整站踢人。
  */
 async function isSessionActive(userId: unknown, sessionId: unknown, reportTemporary: boolean = false, fresh: boolean = false) {
-  if (!sessionId)
+  if (!sessionId || archivedUsers.has(String(userId)))
     return false;
   const cached = _sessionCacheGet(userId, sessionId);
   if (!fresh && cached !== undefined)
     return cached;
   const active = await fetchUserActiveSessionId(userId);
+  if (archivedUsers.has(String(userId))) return false;
   if (active === null) {
     if (reportTemporary)
       return null;
@@ -553,7 +561,7 @@ export async function authRefreshToken(refreshToken: unknown, auditContext: Auth
     return { temporary: true };
   try {
     const { rows } = await pool.query<AuthDatabaseRow>(
-      "SELECT user_name FROM users WHERE id = $1",
+      "SELECT user_name FROM users WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL",
       [userId],
     );
     const row = rows[0];

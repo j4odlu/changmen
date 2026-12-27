@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { withTemporaryPostgres } from "./temporary-postgres.mjs";
 import { applyRdsSchema } from "@changmen/db/maintenance/apply-rds-schema.mjs";
 
 await withTemporaryPostgres(async () => {
+  process.env.JWT_SECRET = randomUUID();
   const db = await import("../../rds/index.js");
   const admin = await import("../../server/backend/core/account/admin_service.js");
   const cache = await import("../../server/backend/core/db/store.js");
@@ -87,12 +90,83 @@ await withTemporaryPostgres(async () => {
       await admin.setAdminUserRole(alice.id, "user", null);
       assert.deepEqual(await admin.deleteTeam("synthetic_team"), { id: "synthetic_team" });
     });
-    await test("deletion keeps existing profile cascade and leaves unrelated users intact", async () => {
-      assert.deepEqual(await admin.deleteAdminUser(alice.id), { id: alice.id, userName: "Alice" });
-      assert.equal(await read(alice.id), undefined);
+    await test("soft deletion also works without the optional certificate registry", async () => {
+      const temp = await admin.createAdminUser("temp", randomUUID());
+      await admin.deleteAdminUser(temp.id, bob.id);
+      assert.ok((await read(temp.id)).metadata.adminDeletedAt);
+    });
+    await test("archive atomically revokes credentials and grants while retaining history and freeing the name", async () => {
+      await pool.query(readFileSync(new URL("../../rds/schema/client_certificates.sql", import.meta.url), "utf8"));
+      const grants = await import("../../rds/admin_users.js");
+      await admin.upsertTeam("audit", "Audit");
+      await grants.replaceTeamViewIds(alice.id, ["audit"]);
+      const cert = { fingerprint: "a".repeat(64), userId: alice.id, serial: "1", cn: "Alice", pem: "synthetic",
+        notBefore: Date.now() - 100, expiresAt: Date.now() + 600000 };
+      await db.registerClientCertificate(cert, bob.id);
+      const prior = "b".repeat(64);
+      await db.registerClientCertificate({ ...cert, fingerprint: prior, serial: "2" }, bob.id);
+      await db.revokeClientCertificate(prior, bob.id, "prior reason");
+      const ts = new Date(2026, 11, 17, 12).getTime();
+      await pool.query("INSERT INTO orders(user_id,player_id,order_id,create_at,provider,link,bet_money) VALUES($1,1,'history',$2,'OB',$2,100)", [alice.id, ts]);
+      const ranked = async () => (await db.fetchOrdersForProfitAggregate("2026-12-17")).some(row => row.user_id === alice.id);
+      assert.equal(await ranked(), true);
+      await pool.query("INSERT INTO money_logs(user_id,player_id,money,create_at,updated_at) VALUES($1,1,123,1,1)", [alice.id]);
+      const login = await db.authSignIn("Alice", "synthetic-new", {}, { browserSession: true });
+      assert.equal((await db.authGetUser(login.accessToken)).userId, alice.id);
+      assert.equal((await db.authResolveBrowserSession(login.browserSession.token)).userId, alice.id);
+      await cache.loadProfileById(alice.id);
+      await pool.query("ALTER TABLE client_certificate_audit ADD CONSTRAINT reject_archive CHECK(operation <> 'REVOKE') NOT VALID");
+      try {
+        await assert.rejects(admin.deleteAdminUser(alice.id, bob.id), /reject_archive/);
+        assert.equal((await read(alice.id)).user_name, "Alice");
+        assert.equal((await db.getClientCertificate(cert.fingerprint)).revoked_at, null);
+        assert.equal((await db.authResolveBrowserSession(login.browserSession.token)).userId, alice.id);
+        assert.deepEqual(await grants.getTeamViewIds(alice.id), ["audit"]);
+        assert.ok(cache.getProfileById(alice.id));
+      } finally { await pool.query("ALTER TABLE client_certificate_audit DROP CONSTRAINT reject_archive"); }
+      assert.deepEqual(await admin.deleteAdminUser(alice.id, bob.id), { id: alice.id, userName: "Alice" });
+      const archived = await read(alice.id);
+      assert.equal(await ranked(), false);
+      assert.equal(archived.metadata.adminDeletedBy, bob.id);
+      assert.equal(archived.metadata.archivedUserName, "Alice");
+      assert.equal(archived.metadata.active_session_id, "logged_out");
+      assert.equal(cache.getProfileById(alice.id), null);
+      assert.equal(await db.fetchProfileById(alice.id), null);
+      assert.equal((await db.fetchProfilesAdmin()).some(u => u.id === alice.id), false);
+      assert.equal((await db.fetchProfiles()).some(u => u.id === alice.id), false);
+      assert.deepEqual(await grants.getTeamViewIds(alice.id), []);
+      await assert.rejects(grants.replaceTeamViewIds(alice.id, ["audit"]));
+      assert.equal(await db.authGetUser(login.accessToken), null);
+      assert.equal((await db.authRefreshToken(login.refreshToken)).revoked, true);
+      assert.equal((await db.authResolveBrowserSession(login.browserSession.token)).userId, undefined);
+      assert.equal(await db.authSignIn("Alice", "synthetic-new"), null);
+      assert.equal((await db.getClientCertificate(cert.fingerprint)).revoked_by, bob.id);
+      assert.equal((await db.getClientCertificate(prior)).revoke_reason, "prior reason");
+      assert.equal((await pool.query("SELECT * FROM client_certificate_audit WHERE user_id=$1 AND operation='REVOKE'", [alice.id])).rowCount, 2);
+      await assert.rejects(db.registerClientCertificate({ ...cert, fingerprint: "c".repeat(64) }, bob.id), /注销/);
+      const next = await admin.createAdminUser("Alice", "different-password");
+      assert.notEqual(next.id, alice.id);
+      assert.equal((await db.authSignIn("Alice", "different-password")).userId, next.id);
+      assert.deepEqual(await grants.getTeamViewIds(next.id), []);
+      for (const table of ["orders", "money_logs"]) {
+        const history = await pool.query(`SELECT user_id FROM ${table} WHERE user_id=ANY($1::uuid[])`, [[alice.id, next.id]]);
+        assert.deepEqual(history.rows, [{ user_id: alice.id }]);
+      }
       assert.equal((await read(bob.id)).user_name, "bob");
       await assert.rejects(admin.deleteAdminUser(alice.id), /用户不存在/);
       await assert.rejects(admin.resetAdminUserPassword(alice.id, "synthetic-missing"), /用户不存在/);
+    });
+    await test("concurrent deletions preserve a last administrator and never archive the same UUID twice", async () => {
+      await admin.setAdminUserRole(root.id, "admin");
+      const outcomes = await Promise.allSettled([admin.deleteAdminUser(root.id), admin.deleteAdminUser(bob.id)]);
+      assert.equal(outcomes.filter(o => o.status === "fulfilled").length, 1);
+      assert.match(outcomes.find(o => o.status === "rejected").reason.message, /至少保留一名管理员/);
+      const remaining = await pool.query("SELECT id FROM users WHERE is_admin");
+      assert.equal(remaining.rowCount, 1);
+      const testUser = await admin.createAdminUser("duplicate_delete", randomUUID());
+      const twice = await Promise.allSettled([admin.deleteAdminUser(testUser.id), admin.deleteAdminUser(testUser.id)]);
+      assert.equal(twice.filter(o => o.status === "fulfilled").length, 1);
+      assert.match(twice.find(o => o.status === "rejected").reason.message, /用户不存在/);
     });
   } finally { await pool.end(); }
 });

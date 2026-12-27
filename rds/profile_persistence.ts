@@ -14,7 +14,7 @@ import { ensurePgPoolReady } from "./pg_pool.js";
 
 const PROFILE_WITH_ADMIN_FROM = `
   FROM profiles p
-  JOIN users u ON u.id = p.id`;
+  JOIN users u ON u.id = p.id AND u.metadata->>'adminDeletedAt' IS NULL`;
 
 /** 拉取所有 profiles 到内存（启动时调用） */
 export async function fetchProfiles() {
@@ -221,7 +221,7 @@ export async function fetchLeaderboardUsers() {
     throw new Error("数据库不可用");
   const { rows } = await pool.query<ProfileRow>(`SELECT id, user_name, is_admin, role,
     (metadata->'leaderboardExcluded' = 'true'::jsonb) AS leaderboard_excluded
-    FROM users ORDER BY user_name ASC`);
+    FROM users WHERE metadata->>'adminDeletedAt' IS NULL ORDER BY user_name ASC`);
   return rows;
 }
 
@@ -231,7 +231,7 @@ export async function setUserLeaderboardExcluded(userId: unknown, excluded: unkn
     throw new Error("数据库不可用");
   const { rows } = await pool.query<ProfileRow>(`UPDATE users
     SET metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb, updated_at = $3
-    WHERE id = $1 RETURNING id, user_name, is_admin, role,
+    WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL RETURNING id, user_name, is_admin, role,
     (metadata->'leaderboardExcluded' = 'true'::jsonb) AS leaderboard_excluded`,
   [String(userId), JSON.stringify({ leaderboardExcluded: excluded }), Date.now()]);
   if (!rows.length)
@@ -251,7 +251,7 @@ export async function updateUserName(userId: unknown, userName: unknown) {
   try {
     await client.query("BEGIN");
     const u = await client.query(
-      "UPDATE users SET user_name = $2, updated_at = $3 WHERE id = $1",
+      "UPDATE users SET user_name = $2, updated_at = $3 WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL",
       [id, name, now],
     );
     if (!u.rowCount) {
@@ -291,7 +291,7 @@ export async function updateUserIsAdmin(userId: unknown, isAdmin: unknown) {
     return false;
   try {
     const { rowCount } = await pool.query(
-      `UPDATE users SET is_admin = $2, updated_at = $3 WHERE id = $1`,
+      `UPDATE users SET is_admin = $2, updated_at = $3 WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL`,
       [String(userId), Boolean(isAdmin), Date.now()],
     );
     return (rowCount as number) > 0;
@@ -313,7 +313,7 @@ export async function updateUserRole(userId: unknown, role: unknown) {
     return false;
   try {
     const { rowCount } = await pool.query(
-      `UPDATE users SET role = $2, is_admin = $3, updated_at = $4 WHERE id = $1`,
+      `UPDATE users SET role = $2, is_admin = $3, updated_at = $4 WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL`,
       [String(userId), role, role === "admin", Date.now()],
     );
     return (rowCount as number) > 0;
@@ -331,7 +331,7 @@ export async function updateUserTeamId(userId: unknown, teamId: unknown) {
     return false;
   try {
     const { rowCount } = await pool.query(
-      `UPDATE users SET team_id = $2, updated_at = $3 WHERE id = $1`,
+      `UPDATE users SET team_id = $2, updated_at = $3 WHERE id = $1 AND metadata->>'adminDeletedAt' IS NULL`,
       [String(userId), teamId || null, Date.now()],
     );
     return (rowCount as number) > 0;

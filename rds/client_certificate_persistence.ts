@@ -22,7 +22,7 @@ export async function listClientCertificates() {
       AND s.jwt_session_id=u.metadata->>'active_session_id'
       AND (s.cert_fingerprint=c.fingerprint OR (s.cert_fingerprint IS NULL AND lower(s.cert_cn)=lower(c.subject_cn)))) AS active_sessions
     FROM client_certificates c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC,c.fingerprint`, [Date.now(), cookieOnlyAuth()])).rows;
-  const users = (await pool().query('SELECT id,user_name FROM users ORDER BY user_name')).rows;
+  const users = (await pool().query("SELECT id,user_name FROM users WHERE metadata->>'adminDeletedAt' IS NULL ORDER BY user_name")).rows;
   return { certificates, users };
 }
 export async function getClientCertificateDetail(fingerprint: unknown) {
@@ -41,6 +41,8 @@ export async function registerClientCertificate(data: CertificateRegistrationInp
   const c = await pool().connect();
   try {
     await c.query('BEGIN');
+    const owner = await c.query("SELECT id FROM users WHERE id=$1 AND metadata->>'adminDeletedAt' IS NULL FOR SHARE", [data.userId]);
+    if (!owner.rows.length) throw fail('用户不存在或已注销，无法绑定证书', 409);
     if (data.replacesFingerprint) {
       const previous = (await c.query('SELECT user_id FROM client_certificates WHERE fingerprint=$1 FOR UPDATE',[data.replacesFingerprint])).rows[0];
       if (!previous) throw fail('待续期或补发的原证书不存在',404);

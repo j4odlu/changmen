@@ -17,6 +17,7 @@ export interface MemoryCacheStats {
   clientMatchesCacheKey: unknown; clientMatchesCacheAgeMs: number;
   approxJsonBytes: { clientMatches: number };
 }
+export declare function evictArchivedProfile(uid: string): Promise<void>;
 export declare function getProfileById(uid: unknown): CachedProfile | null;
 export declare function getProfileByName(userName: unknown): CachedProfile | null;
 export declare function listProfiles(): CachedProfile[];

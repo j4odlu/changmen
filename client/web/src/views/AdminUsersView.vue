@@ -430,7 +430,7 @@ async function removeTeam(id: string) {
 async function removeUser(row: AdminUserRow) {
   try {
     await ElMessageBox.confirm(
-      `确认删除用户「${row.userName}」？此操作不可恢复。`,
+      `确认删除用户「${row.userName}」？该账号将无法登录，现有会话、证书和只读授权将失效。历史订单、财务和审计记录保留。同名新账号不会继承原数据。此操作不可恢复。`,
       "删除用户",
       { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" },
     );

@@ -65,7 +65,7 @@ it("keeps required-pool and nullable team-count behaviors distinct", async () =>
 });
 it("preserves raw identity rows, count zero and password update scope", async () => {
   const row = { user_name: 47, is_admin: true }; h.query.mockResolvedValue({ rows: [row] }); assert.equal(await users.readManagedUserIdentity("id"), row);
-  assert.deepEqual(await users.resetManagedUserPassword("id", "synthetic", 12), { userName: "47" }); assert.deepEqual(h.query.mock.calls[2][1], ["id", "synthetic", 12]);
+  assert.deepEqual(await users.resetManagedUserPassword("id", "synthetic", 12), { userName: "47" }); assert.deepEqual(h.query.mock.calls[1][1], ["id", "synthetic", 12]);
   h.query.mockResolvedValue({ rows: [{ n: 0 }] }); assert.equal(await users.countManagedAdministrators(), 0);
 });
 it("propagates readiness and user SQL errors by identity", async () => {

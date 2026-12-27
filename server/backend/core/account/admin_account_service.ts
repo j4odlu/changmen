@@ -12,7 +12,7 @@ import * as adminUsers from "@changmen/db/admin_users.js";
 import { accountProviderKey, resolveAccountMultiply } from "@changmen/shared/account_multiply";
 import { canAccessAdminPanel, isAdminUser } from "../auth/admin_auth.js";
 import { filterProfiles, getVisibleUserIds, resolveReadUserIds, resolveVisibleUserIds } from "../auth/role_filter.js";
-import { listProfileRows, loadAccountsForUser, loadProfileById } from "../db/store.js";
+import { evictArchivedProfile, listProfileRows, loadAccountsForUser, loadProfileById } from "../db/store.js";
 import { listUserProfitRank, toDateKey } from "./order_store.js";
 import * as orderStore from "./order_store.js";
 import { summarizePfOrders } from "../integrations/predictfun/pf_ledger.js";
@@ -478,6 +478,9 @@ async function adminUserData<T>(run: () => T | Promise<T>, unavailable = "RDS �
   catch (error) {
     const messages: Record<string, string> = {
       ADMIN_USER_STORAGE_UNAVAILABLE: unavailable,
+      ADMIN_USER_MISSING: "用户不存在",
+      ADMIN_USER_SELF_DELETE: "不能删除当前登录账号",
+      ADMIN_USER_LAST_ADMIN: "至少保留一名管理员",
       ADMIN_USER_NAME_EXISTS: "用户名已存在",
       ADMIN_USER_PROFILE_CREATE_FAILED: "profiles 创建失败",
     };
@@ -495,7 +498,7 @@ export async function createAdminUser(userName: unknown, password: unknown): Pro
   return adminUserData(() => adminUsers.createManagedUser(name, pwd, now), "RDS 未配置，无法创建用户");
 }
 
-/** 管理端删除用户（profiles ON DELETE CASCADE 自动级联） */
+/** 管理端注销用户，保留历史记录，提交后清理本机缓存。 */
 export async function deleteAdminUser(userId: unknown, operatorUserId?: unknown): Promise<unknown> {
   const id = String(userId || "").trim();
   if (!id)
@@ -507,7 +510,8 @@ export async function deleteAdminUser(userId: unknown, operatorUserId?: unknown)
   if (!user) throw new Error("用户不存在");
   if (user.is_admin && await adminUserData(() => adminUsers.countManagedAdministrators()) <= 1)
     throw new Error("至少保留一名管理员");
-  await adminUserData(() => adminUsers.deleteManagedUser(id));
+  const archivedId = await adminUserData(() => adminUsers.deleteManagedUser(id, operatorUserId));
+  await evictArchivedProfile(archivedId);
   return { id, userName: String(user.user_name) };
 }
 

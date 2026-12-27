@@ -54,6 +54,13 @@ function _toProfile(row: ProfileRow | null): CachedProfile | null {
 
 // ─── profiles ────────────────────────────────────────────────────────
 
+export async function evictArchivedProfile(uid: string) {
+  await Promise.all([
+    runProfileWrite(uid, () => _cache.delete(uid)),
+    runAccountWrite(uid, () => _accountsCache.delete(uid)),
+  ]);
+}
+
 export function getProfileById(uid: unknown) {
   return _toProfile(_get(uid));
 }

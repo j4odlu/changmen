@@ -9,7 +9,7 @@ describe("read-only numbered-schema verification", () => {
     expect(Object.keys(baseline.migrations)).toEqual(RDS_MIGRATIONS);
     for (const name of RDS_MIGRATIONS)
       expect(migrationChecksum(readFileSync(new URL(`../assets/migrations/${name}`, import.meta.url), "utf8"))).toBe(baseline.migrations[name]);
-    expect(Object.keys(baseline.schema.columns)).toHaveLength(373);
+    expect(Object.keys(baseline.schema.columns)).toHaveLength(375);
     expect(baseline.schema.columns["platform_bets.line_id"].type).toBe("bigint");
     expect(baseline.schema.constraints["players.players_active_requires_owner"]).toBeDefined();
   });

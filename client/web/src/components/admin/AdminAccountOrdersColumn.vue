@@ -10,6 +10,7 @@ import { adminPlayerLabel, countAdminPrimaryOrders, groupAdminOrderEntries } fro
 import { sumAdminOrdersMoneyCny } from "@/shared/adminOrderMoney";
 
 const props = withDefaults(defineProps<{
+  readOnly?: boolean;
   provider: string;
   playerId: number;
   playerName: string;
@@ -124,7 +125,7 @@ function onDeleteGroup(link: number) {
         :player-label="playerLabel"
         :platform-class="platformClass"
       >
-        <template #row-actions="{ row }">
+        <template v-if="!readOnly" #row-actions="{ row }">
           <el-button
             link
             type="danger"
@@ -134,7 +135,7 @@ function onDeleteGroup(link: number) {
             删除
           </el-button>
         </template>
-        <template #group-actions="{ link, rows }">
+        <template v-if="!readOnly" #group-actions="{ link, rows }">
           <div class="admin-orders-account-col__group-actions">
             <el-button link type="primary" size="small" @click="openLogs(adminRowsForLink(link))">
               诊断

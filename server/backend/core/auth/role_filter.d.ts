@@ -18,6 +18,7 @@ export type AdminMonthReportScope = {
 };
 
 export const UNGROUPED_TEAM_ID: "__none__";
+export const resolveReadUserIds: typeof resolveVisibleUserIds;
 export function resolveVisibleUserIds(caller: ScopeProfile | null | undefined, allProfiles: readonly ScopeProfile[] | null | undefined): Set<string> | null;
 export function getVisibleUserIds(caller: ScopeProfile | null | undefined): Promise<Set<string> | null>;
 export function filterProfiles<T extends ScopeProfile>(profiles: T[], visibleIds?: VisibleUserIds): T[];

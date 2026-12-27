@@ -1,3 +1,4 @@
+import { teamViewPages } from "@/shared/teamView";
 import { createRouter, createWebHistory } from "vue-router";
 import { hasAuthSession } from "@/api/client";
 import { useUserStore } from "@/stores/userStore";
@@ -153,6 +154,7 @@ router.beforeEach(async (to) => {
     return { name: "home" };
   }
   if (to.meta.requiresAdmin) {
+    if (user.viewOnly && !teamViewPages.has(String(to.name))) return { name: "admin" };
     if (!user.canAccessAdmin)
       return { name: "home" };
     if (to.meta.requiresFullAdmin && !user.isAdmin)

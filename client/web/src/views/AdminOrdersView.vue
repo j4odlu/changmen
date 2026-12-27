@@ -121,8 +121,9 @@ const accountById = computed(() => {
 });
 
 // [changmen 扩展] 管理端按团队切换订单，团队归属沿用用户管理数据。
+const readOnlyIds = computed(() => new Set(users.value.filter(user => user.readOnly).map(user => user.id)));
 const teamTabs = computed(() => {
-  const visibleTeams = userStore.isAdmin
+  const visibleTeams = userStore.isAdmin || userStore.hasTeamViews
     ? teams.value
     : teams.value.filter(team => team.id === userStore.teamId
       || users.value.some(user => user.teamId === team.id));
@@ -515,6 +516,7 @@ onMounted(async () => {
               :key="col.userId"
               class="admin-orders-by-user__col"
               :user-name="col.userName"
+              :read-only="userStore.viewOnly || readOnlyIds.has(col.userId)"
               :user-id="col.userId"
               :accounts="col.accounts"
               :orders="col.orders"
@@ -530,6 +532,7 @@ onMounted(async () => {
             <AdminAccountOrdersColumn
               v-for="col in accountColumns"
               :key="col.key"
+              :read-only="userStore.viewOnly || col.orders.some(order => readOnlyIds.has(order.userId))"
               :provider="col.provider"
               :player-id="col.playerId"
               :player-name="col.playerName"

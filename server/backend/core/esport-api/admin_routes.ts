@@ -2,6 +2,8 @@
  * 管理端 Client_Admin* 分发。由 router.handle 委托；行为与拆出前一致。
  * 勿从本文件 import router 的运行时符号，以免 ESM 环。
  */
+import { getTeamViewIds, replaceTeamViewIds } from "@changmen/db/admin_users.js";
+import { isAdminUser } from "../auth/admin_auth.js";
 import * as adminService from "../account/admin_service.js";
 import { getAdminMoneyLogEvidence } from "../account/money_log_evidence_service.js";
 import { listAdminBlackMoney } from "../account/admin_black_money.js";
@@ -24,6 +26,7 @@ interface ApiFailure {
 type ApiEnvelope<T = unknown> = ApiSuccess<T> | ApiFailure;
 
 interface EsportUser {
+  readTeamIds?: readonly string[];
   id: string;
   userName: string;
   isAdmin?: boolean;
@@ -100,7 +103,9 @@ export async function handleAdminAction(
     case "Client_AdminFootballOrders": {
       try {
         const { listAdminFootballOrders } = await import("../football/football_order_service.js");
-        return ok(await listAdminFootballOrders(body));
+        const scope = await getAdminMonthReportScope(ctx.user, { userId: body.userId });
+        if (scope.error) return fail(scope.error);
+        return ok(await listAdminFootballOrders({ ...body, userId: scope.userId }, scope.userIds));
       }
       catch (err) {
         return fail((err as Error).message || "查询失败");
@@ -217,7 +222,29 @@ export async function handleAdminAction(
       }
     }
     case "Client_AdminTeams": {
-      return ok(await adminService.listTeams());
+      const teams = await adminService.listTeams();
+      if (isAdminUser(ctx.user) || !Array.isArray(teams))
+        return ok(teams);
+      const ids = new Set(ctx.user.readTeamIds);
+      if (ctx.user.role === "leader" && ctx.user.teamId) ids.add(ctx.user.teamId);
+      return ok(teams.filter(team => ids.has(team.id)));
+    }
+    case "Client_AdminTeamViewPermissions": {
+      if (!isAdminUser(ctx.user)) return fail("无管理员权限");
+      const userId = String(body.userId || "").trim();
+      if (!userId) return fail("用户 ID 无效");
+      try {
+        if (body.teamIds === undefined)
+          return ok(await getTeamViewIds(userId));
+        const ids = typeof body.teamIds === "string" ? JSON.parse(body.teamIds) : body.teamIds;
+        if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id.trim() || id === "__none__"))
+          return fail("部门列表无效");
+        await replaceTeamViewIds(userId, ids);
+        return ok(ids);
+      }
+      catch {
+        return fail("部门授权处理失败，请检查用户和部门是否存在");
+      }
     }
     case "Client_AdminUpsertTeam": {
       try {

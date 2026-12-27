@@ -7,6 +7,7 @@ export interface ActionAuthFailure {
   info: null;
 }
 
+export const TEAM_READ_ACTIONS: ReadonlySet<string>;
 export const PUBLIC_ACTIONS: Set<string>;
 export const ADMIN_ONLY_ACTIONS: Set<string>;
 export const LEADER_ALLOWED_ACTIONS: Set<string>;

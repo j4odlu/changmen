@@ -15,6 +15,7 @@ const ADMIN_ONLY_ACTIONS = new Set([
   "Client_AdminCreateUser",
   "Client_AdminSetUserAdmin",
   "Client_AdminSetUserRole",
+  "Client_AdminTeamViewPermissions",
   "Client_AdminDeleteUser",
   "Client_AdminDeleteOrders",
   "Client_AdminDeleteFootballOrders",
@@ -33,6 +34,13 @@ const ADMIN_ONLY_ACTIONS = new Set([
   "Client_AdminPredictFunMemberOrders",
   "Client_AdminUpdateAccountFields",
   "Client_AdminMaintenance",
+]);
+
+export const TEAM_READ_ACTIONS: ReadonlySet<string> = new Set([
+  "Client_AdminDashboard", "Client_AdminUsers", "Client_AdminTeams",
+  "Client_AdminOrders", "Client_AdminOrdersMatrix", "Client_AdminFootballOrders",
+  "Client_AdminMonthReport", "Client_AdminFootballMonthReport", "Client_AdminBlackMoney",
+  "Client_AdminPlatformAnalytics", "Client_AdminValueBetAnalytics",
 ]);
 
 const LEADER_ALLOWED_ACTIONS = new Set([
@@ -68,6 +76,8 @@ export function checkActionAuth(action: string, user: PermissionProfile | null |
   if (ADMIN_ONLY_ACTIONS.has(action) && !isAdminUser(user)) {
     return { success: 0, msg: "无管理员权限", info: null };
   }
+  if (TEAM_READ_ACTIONS.has(action) && user.readTeamIds?.length)
+    return null;
   if (LEADER_ALLOWED_ACTIONS.has(action) && !canAccessAdminPanel(user)) {
     return { success: 0, msg: "无管理权限", info: null };
   }

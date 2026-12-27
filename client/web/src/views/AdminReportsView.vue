@@ -41,10 +41,10 @@ function sortUsersByName(list: AdminUserRow[]): AdminUserRow[] {
 
 // [changmen 扩展] 团队 Tab 与现有团队筛选共用状态，保留全站汇总入口。
 const teamTabs = computed(() => {
-  if (!userStore.isAdmin)
+  if (!userStore.isAdmin && !userStore.hasTeamViews)
     return [{ id: "", name: "本团队" }];
   const tabs = [
-    { id: "", name: "全部团队" },
+    { id: "", name: userStore.isAdmin ? "全部团队" : "全部可见部门" },
     ...teams.value.map(team => ({ id: team.id, name: team.name })),
   ];
   const knownIds = new Set(tabs.map(team => team.id));
@@ -54,7 +54,8 @@ const teamTabs = computed(() => {
       knownIds.add(user.teamId);
     }
   }
-  tabs.push({ id: UNGROUPED_TEAM_ID, name: "未分组" });
+  if (userStore.isAdmin)
+    tabs.push({ id: UNGROUPED_TEAM_ID, name: "未分组" });
   return tabs;
 });
 
@@ -141,7 +142,7 @@ async function loadUsers() {
 }
 
 async function loadTeams() {
-  if (!userStore.isAdmin)
+  if (!userStore.isAdmin && !userStore.hasTeamViews)
     return;
   try {
     teams.value = await getTeams();
@@ -159,7 +160,7 @@ async function load() {
     const payload = await getAdminMonthReport(
       month.value,
       filterUserId.value || undefined,
-      userStore.isAdmin ? (filterTeamId.value || undefined) : undefined,
+      filterTeamId.value || undefined,
     );
     if (seq !== loadSeq)
       return;
@@ -179,7 +180,7 @@ async function load() {
 
 function syncRouteQuery() {
   const q: Record<string, string> = {};
-  if (userStore.isAdmin && filterTeamId.value)
+  if (filterTeamId.value)
     q.teamId = filterTeamId.value;
   if (filterUserId.value) {
     q.userId = filterUserId.value;
@@ -235,9 +236,11 @@ onMounted(async () => {
     await router.replace({ name: "home" });
     return;
   }
-  if (!userStore.isAdmin)
+  if (!userStore.isAdmin && !userStore.hasTeamViews)
     filterTeamId.value = "";
   await Promise.all([loadUsers(), loadTeams()]);
+  if (filterTeamId.value && !teamTabs.value.some(t => t.id === filterTeamId.value))
+    filterTeamId.value = "";
   dropUserIfOutsideTeam();
   syncRouteQuery();
   filtersReady.value = true;

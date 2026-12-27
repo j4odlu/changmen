@@ -16,10 +16,10 @@ function fixture(run){
  write('scripts/verification/retained-source-boundaries.json',JSON.stringify({groups:[{id:'rds-assets',baselineSha256:checksum(baseline)}]}));
  try{run({root,write,sql});}finally{if(path.dirname(root)===path.resolve(os.tmpdir())&&path.basename(root).startsWith('changmen-rds-assets-'))fs.rmSync(root,{recursive:true,force:true});}
 }
-it('reads the unchanged historical manifest and all 43 SQL files from the data package',()=>{
- const baseline=readRdsSchemaBaseline();expect(listRdsMigrationNames()).toEqual(Object.keys(baseline.migrations).sort());expect(listRdsMigrationNames()).toHaveLength(43);
+it('reads the reviewed manifest and all 44 SQL files from the data package',()=>{
+ const baseline=readRdsSchemaBaseline();expect(listRdsMigrationNames()).toEqual(Object.keys(baseline.migrations).sort());expect(listRdsMigrationNames()).toHaveLength(44);
  for(const[name,hash]of Object.entries(baseline.migrations))expect(checksum(readRdsMigrationSql(name))).toBe(hash);
- const report=inspectRdsAssets(fileURLToPath(new URL('../../',import.meta.url)));expect(report.assets).toBe(44);expect(report.violations).toEqual([]);
+ const report=inspectRdsAssets(fileURLToPath(new URL('../../',import.meta.url)));expect(report.assets).toBe(45);expect(report.violations).toEqual([]);
 });
 for(const name of ['../001_fixture.sql','/001_fixture.sql','001_fixture.sql?other','001_fixture.sql#other','file:001_fixture.sql','001_fixture.sql/other'])it('rejects non-filename asset '+name,()=>expect(()=>readRdsMigrationSql(name)).toThrow('Invalid RDS migration asset name'));
 it('checks canonical assets without recreating backend copies',()=>fixture(({root})=>{expect(inspectRdsAssets(root).violations).toEqual([]);expect(fs.existsSync(path.join(root,'server/backend'))).toBe(false);}));

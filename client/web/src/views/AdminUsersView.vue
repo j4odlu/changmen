@@ -12,6 +12,7 @@ import {
   renameAdminUser,
   resetAdminUserPassword,
   setAdminUserRole,
+  teamViewPermissions,
   upsertTeam,
 } from "@/api/admin";
 import AdminLayout from "@/components/admin/AdminLayout.vue";
@@ -89,6 +90,44 @@ const teams = ref<TeamRow[]>([]);
 const teamDialog = ref(false);
 const teamForm = reactive({ id: "", name: "" });
 const teamLoading = ref(false);
+const grantTarget = ref<AdminUserRow>();
+const grantIds = ref<string[]>([]);
+const grantDialog = ref(false);
+const grantBusy = ref(false);
+
+async function openGrants(row: AdminUserRow) {
+  if (grantBusy.value) return;
+  grantBusy.value = true;
+  try {
+    const [options, ids] = await Promise.all([getTeams(), teamViewPermissions(row.id)]);
+    teams.value = options;
+    grantTarget.value = row;
+    grantIds.value = ids;
+    grantDialog.value = true;
+  }
+  catch {
+    ElMessage.error("部门授权加载失败");
+  }
+  finally {
+    grantBusy.value = false;
+  }
+}
+
+async function saveGrants() {
+  if (!grantTarget.value || grantBusy.value) return;
+  grantBusy.value = true;
+  try {
+    await teamViewPermissions(grantTarget.value.id, grantIds.value);
+    grantDialog.value = false;
+    ElMessage.success("已更新只读部门");
+  }
+  catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "保存失败");
+  }
+  finally {
+    grantBusy.value = false;
+  }
+}
 
 const filteredUsers = computed(() => {
   const q = keyword.value.trim().toLowerCase();
@@ -534,7 +573,23 @@ onUnmounted(() => {
                 {{ fmtBetMoney(row) }}
               </template>
             </el-table-column>
-            <el-table-column prop="accountCount" label="账号数" width="72" align="center" />
+            <el-table-column prop="accountCount" label="账号数" width="72" align="center">
+              <template #default="{ row }">
+                <el-popover v-if="row.readOnly && row.accountCount" trigger="click" :width="340" :title="row.userName + ' · 账号余额'">
+                  <template #reference>
+                    <el-button link type="primary" size="small">{{ row.accountCount }} · 余额</el-button>
+                  </template>
+                  <el-table :data="row.accounts" size="small" max-height="320">
+                    <el-table-column prop="platformName" label="平台" />
+                    <el-table-column prop="playerName" label="账号" show-overflow-tooltip />
+                    <el-table-column label="余额" align="right" min-width="112">
+                      <template #default="{ row: account }">{{ account.currency }} {{ account.balance.toLocaleString("zh-CN", { maximumFractionDigits: 8 }) }}</template>
+                    </el-table-column>
+                  </el-table>
+                </el-popover>
+                <span v-else>{{ row.accountCount }}</span>
+              </template>
+            </el-table-column>
             <el-table-column label="当日盈利" width="96" align="right">
               <template #default="{ row }">
                 <span :class="{ pos: row.todayMoney > 0, neg: row.todayMoney < 0 }">
@@ -563,7 +618,7 @@ onUnmounted(() => {
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="380" fixed="right">
+            <el-table-column label="操作" :width="userStore.isAdmin ? 440 : 180" fixed="right">
               <template #default="{ row }">
                 <el-button v-if="userStore.isAdmin" link type="primary" size="small" @click="openDetail(row)">
                   详情
@@ -575,7 +630,11 @@ onUnmounted(() => {
                 <el-button v-if="userStore.isAdmin" link type="primary" size="small" @click="openRename(row)">
                   改用户名
                 </el-button>
-                <el-button link type="warning" size="small" @click="openReset(row)">
+                <el-button v-if="userStore.isAdmin && !row.isAdmin && row.role !== 'admin'" link type="primary" size="small" :disabled="grantBusy" @click="openGrants(row)">
+                  只读部门
+                </el-button>
+                <el-tag v-if="row.readOnly" size="small" type="info">只读</el-tag>
+                <el-button v-else link type="warning" size="small" @click="openReset(row)">
                   重置密码
                 </el-button>
                 <el-button v-if="userStore.isAdmin" link type="primary" size="small" @click="openRole(row)">
@@ -617,6 +676,17 @@ onUnmounted(() => {
     </el-drawer>
 
     <AdminCreateUserDialog v-if="userStore.isAdmin" v-model="createDialog" @created="refreshCreatedUsers" />
+
+    <el-dialog v-model="grantDialog" title="只读部门" width="440px" destroy-on-close>
+      <p>{{ grantTarget?.userName }} 可额外查看以下部门的数据。原有角色和操作权限保持不变。</p>
+      <el-select v-model="grantIds" multiple clearable filterable placeholder="选择部门，清空后撤销全部额外授权" style="width: 100%">
+        <el-option v-for="team in teams" :key="team.id" :label="team.name" :value="team.id" />
+      </el-select>
+      <template #footer>
+        <el-button @click="grantDialog = false">取消</el-button>
+        <el-button type="primary" :loading="grantBusy" @click="saveGrants">保存</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog
       v-model="resetDialog"

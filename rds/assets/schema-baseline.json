@@ -42,6 +42,7 @@
     "043_auth_session_audit.sql": "a92cf988a22af310b95ee293c4eb396d39452796c5f1cff5bc75ce189177bc99",
     "044_auth_sessions.sql": "3c1ec94ddcdd7e3c3af767cc500665792c10ad2629b918fac85cde548799089a",
     "045_pod_ray_execution.sql": "54245dc8341d510aa4ad3ea0abd3c2b8b5883f6a16daf29a040888dff3d24253",
+    "047_team_view_permissions.sql": "47cc9f0f67f8a5bd3c686819574f83c8448c4a24b96902911bc23515c4a2ed80",
     "20261002_order_observations.sql": "b881676624b1beab21562f614b28deb478a0f6d357400dae8cc402f050046b79",
     "20261003_order_observation_execution_index.sql": "7882c4c2acf1e9eac2295dbe5ad97c65549c77d7c617e5c9fe5d9c59a49c8554",
     "20261015_reconcile_archive_schema.sql": "0a84b3b1c870a59885a70ac4ab55121542b6757618b7cf07453209acc231dd1f"
@@ -229,6 +230,12 @@
         "forceRowSecurity": false
       },
       "user_logs": {
+        "kind": "r",
+        "persistence": "p",
+        "rowSecurity": false,
+        "forceRowSecurity": false
+      },
+      "user_team_view_permissions": {
         "kind": "r",
         "persistence": "p",
         "rowSecurity": false,
@@ -2593,6 +2600,20 @@
         "identity": "",
         "generated": ""
       },
+      "user_team_view_permissions.team_id": {
+        "type": "text",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      },
+      "user_team_view_permissions.user_id": {
+        "type": "uuid",
+        "default": null,
+        "notNull": true,
+        "identity": "",
+        "generated": ""
+      },
       "users.created_at": {
         "type": "bigint",
         "default": null,
@@ -3116,6 +3137,18 @@
       "user_logs.user_logs_user_id_fkey": {
         "validated": true,
         "definition": "FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE"
+      },
+      "user_team_view_permissions.user_team_view_permissions_pkey": {
+        "validated": true,
+        "definition": "PRIMARY KEY (user_id, team_id)"
+      },
+      "user_team_view_permissions.user_team_view_permissions_team_id_fkey": {
+        "validated": true,
+        "definition": "FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE"
+      },
+      "user_team_view_permissions.user_team_view_permissions_user_id_fkey": {
+        "validated": true,
+        "definition": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
       },
       "users.users_pkey": {
         "validated": true,
@@ -3714,6 +3747,11 @@
         "ready": true,
         "valid": true,
         "definition": "CREATE INDEX user_logs_user_create ON public.user_logs USING btree (user_id, create_at DESC)"
+      },
+      "user_team_view_permissions.user_team_view_permissions_pkey": {
+        "ready": true,
+        "valid": true,
+        "definition": "CREATE UNIQUE INDEX user_team_view_permissions_pkey ON public.user_team_view_permissions USING btree (user_id, team_id)"
       },
       "users.idx_users_team_id": {
         "ready": true,

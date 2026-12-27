@@ -127,7 +127,7 @@ function toAdminOrderRow(row: FootballOrderDto): AdminOrderRow {
 
 // [changmen 扩展] 足球订单沿用电竞订单的团队 Tab 与用户归属。
 const teamTabs = computed(() => {
-  const visibleTeams = userStore.isAdmin
+  const visibleTeams = userStore.isAdmin || userStore.hasTeamViews
     ? teams.value
     : teams.value.filter(team => team.id === userStore.teamId
       || users.value.some(user => user.teamId === team.id));
@@ -327,6 +327,12 @@ async function onTeamChange() {
     hScrollRef.value.scrollLeft = 0;
 }
 
+const readOnlyIds = computed(() => new Set(users.value.filter(user => user.readOnly).map(user => user.id)));
+
+function readOnlyOrder(row: FootballOrderDto) {
+  return userStore.viewOnly || readOnlyIds.value.has(String(row.userId || ""));
+}
+
 function openLogs(rows: FootballOrderDto[]) {
   const mapped = rows.map(toAdminOrderRow).filter(row => row.userId && row.orderId);
   if (!mapped.length) {
@@ -488,19 +494,19 @@ onMounted(async () => {
               <div v-else class="admin-orders-user-col__list">
                 <FootballOrderList :rows="col.orders" :player-label="playerLabel">
                   <template #row-actions="{ row }">
-                    <el-button link type="primary" size="small" @click="openLogs([row])">
+                    <el-button v-if="!readOnlyOrder(row)" link type="primary" size="small" @click="openLogs([row])">
                       诊断
                     </el-button>
-                    <el-button link type="danger" size="small" @click="onDeleteOrders([row])">
+                    <el-button v-if="userStore.isAdmin" link type="danger" size="small" @click="onDeleteOrders([row])">
                       删除
                     </el-button>
                   </template>
                   <template #group-actions="{ rows }">
-                    <el-button link type="primary" size="small" @click="openLogs(rows)">
+                    <el-button v-if="!rows.some(readOnlyOrder)" link type="primary" size="small" @click="openLogs(rows)">
                       诊断
                     </el-button>
                     <el-button
-                      v-if="rows.length > 1"
+                      v-if="userStore.isAdmin && rows.length > 1"
                       link
                       type="danger"
                       size="small"
@@ -539,19 +545,19 @@ onMounted(async () => {
               <div class="admin-orders-account-col__list">
                 <FootballOrderList :rows="col.orders" :player-label="playerLabel">
                   <template #row-actions="{ row }">
-                    <el-button link type="primary" size="small" @click="openLogs([row])">
+                    <el-button v-if="!readOnlyOrder(row)" link type="primary" size="small" @click="openLogs([row])">
                       诊断
                     </el-button>
-                    <el-button link type="danger" size="small" @click="onDeleteOrders([row])">
+                    <el-button v-if="userStore.isAdmin" link type="danger" size="small" @click="onDeleteOrders([row])">
                       删除
                     </el-button>
                   </template>
                   <template #group-actions="{ rows }">
-                    <el-button link type="primary" size="small" @click="openLogs(rows)">
+                    <el-button v-if="!rows.some(readOnlyOrder)" link type="primary" size="small" @click="openLogs(rows)">
                       诊断
                     </el-button>
                     <el-button
-                      v-if="rows.length > 1"
+                      v-if="userStore.isAdmin && rows.length > 1"
                       link
                       type="danger"
                       size="small"

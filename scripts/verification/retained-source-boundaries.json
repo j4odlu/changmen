@@ -73,11 +73,12 @@
         "server/db/assets/migrations/043_auth_session_audit.sql",
         "server/db/assets/migrations/044_auth_sessions.sql",
         "server/db/assets/migrations/045_pod_ray_execution.sql",
+        "server/db/assets/migrations/047_team_view_permissions.sql",
         "server/db/assets/migrations/20261002_order_observations.sql",
         "server/db/assets/migrations/20261003_order_observation_execution_index.sql",
         "server/db/assets/migrations/20261015_reconcile_archive_schema.sql"
       ],
-      "baselineSha256": "deec29cf04f672b53b4def73f8422d21bdb5feddd2b7b001f122edcfa318e93d",
+      "baselineSha256": "7ae8733117b4e79e7b65189a82279de9cd0c0a80ef30bcd0c78d5573d40b7038",
       "reason": "Canonical SQL and schema baseline remain pinned after retirement of backend compatibility copies.",
       "exitCondition": "A separately reviewed schema evolution preserves published compatibility; backend copies must not return."
     },

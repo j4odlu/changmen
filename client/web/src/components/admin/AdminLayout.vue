@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { teamViewPages } from "@/shared/teamView";
 import { ElMessage } from "element-plus";
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -103,6 +104,7 @@ const ADMIN_ONLY_NAV = new Set([
 ]);
 
 const visibleNavItems = computed(() => {
+  if (user.viewOnly) return navItems.filter(item => teamViewPages.has(item.name));
   if (user.isAdmin)
     return navItems;
   return navItems.filter(item => !ADMIN_ONLY_NAV.has(item.name));

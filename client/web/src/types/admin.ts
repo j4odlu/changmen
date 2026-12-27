@@ -134,6 +134,7 @@ export interface AdminUserConfigDetail {
 }
 
 export interface AdminUserRow {
+  readOnly?: boolean;
   id: string;
   userName: string;
   isAdmin?: boolean;

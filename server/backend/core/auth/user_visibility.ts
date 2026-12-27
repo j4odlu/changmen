@@ -23,6 +23,20 @@ function resolveVisibleUserIds(caller: ScopeProfile | null | undefined, allProfi
   return new Set([String(caller.id)]);
 }
 
+// Extra grants apply only to reporting. Account management and realtime retain their own scope.
+export function resolveReadUserIds(caller: ScopeProfile | null | undefined, profiles: readonly ScopeProfile[] | null | undefined): Set<string> | null {
+  const base = resolveVisibleUserIds(caller, profiles);
+  if (!base || !caller?.readTeamIds?.length)
+    return base;
+  const allowed = new Set(caller.readTeamIds);
+  const ids = isLeaderUser(caller) ? base : new Set<string>();
+  for (const profile of profiles || []) {
+    if (allowed.has(profileTeamId(profile)))
+      ids.add(String(profile.id));
+  }
+  return ids;
+}
+
 /** 团队长权限下可见的 userId 列表（admin 返回 null = 全部可见） */
 export async function getVisibleUserIds(caller: ScopeProfile | null | undefined): Promise<Set<string> | null> {
   if (!caller || isAdminUser(caller))
@@ -63,7 +77,7 @@ export function filterUserIdsByTeam(allProfiles: readonly ScopeProfile[] | null 
  * userIds: [] 表示团队无成员（不是全站）。
  */
 export function resolveAdminMonthReportScope(caller: ScopeProfile | null | undefined, query: MonthReportQuery | null | undefined, allProfiles: readonly ScopeProfile[] | null | undefined): AdminMonthReportScope {
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const visibleIds = resolveReadUserIds(caller, allProfiles);
   const uid = query?.userId != null && String(query.userId).trim()
     ? String(query.userId).trim()
     : "";
@@ -76,7 +90,7 @@ export function resolveAdminMonthReportScope(caller: ScopeProfile | null | undef
 
   if (visibleIds && tid) {
     const callerTeam = String(getTeamId(caller) || "");
-    if (tid === UNGROUPED_TEAM_ID || tid !== callerTeam)
+    if (tid === UNGROUPED_TEAM_ID || ((!isLeaderUser(caller) || tid !== callerTeam) && !caller?.readTeamIds?.includes(tid)))
       return { error: "无权查看该团队的报表" };
   }
 

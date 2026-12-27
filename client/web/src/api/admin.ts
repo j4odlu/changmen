@@ -148,6 +148,10 @@ export interface TeamRow {
   updated_at?: number;
 }
 
+export async function teamViewPermissions(userId: string, teamIds?: string[]) {
+  return unwrap(await post<string[]>("Client_AdminTeamViewPermissions", { userId, teamIds }));
+}
+
 export async function getTeams(): Promise<TeamRow[]> {
   return unwrap(await post<TeamRow[]>("Client_AdminTeams", {}));
 }

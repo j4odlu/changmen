@@ -23,6 +23,8 @@ import { checkActionAuth, PUBLIC_ACTIONS } from "../auth/action_permissions.js";
 import { authFailure, resolveRequestAuth, shouldAuditAccessFailure } from "../auth/request_auth.js";
 import { cookieOnlyAuth } from "@changmen/storage/auth_mode";
 import { validAuthOrigin, validSessionCsrf } from "../auth/web_session_security.js";
+import { getTeamViewIds } from "@changmen/db/admin_users.js";
+import { TEAM_READ_ACTIONS } from "../auth/action_permissions.js";
 import { isAdminUser } from "../auth/admin_auth.js";
 import {
   browserSessionEnabled,
@@ -94,6 +96,7 @@ export interface ApiFailure {
 export type ApiEnvelope<T = unknown> = ApiSuccess<T> | ApiFailure;
 
 export interface EsportUser {
+  readTeamIds?: readonly string[];
   id: string;
   userName: string;
   isAdmin?: boolean;
@@ -238,6 +241,17 @@ async function handle(
   body: Record<string, unknown>,
   ctx: EsportContext,
 ): Promise<ApiEnvelope> {
+  // Fetch for this request only. Never attach grants to a cached login profile.
+  if (ctx.user && !isAdminUser(ctx.user) && (action === "Client_GetUserInfo" || TEAM_READ_ACTIONS.has(action))) {
+    let readTeamIds: string[] = [];
+    try {
+      readTeamIds = await getTeamViewIds(ctx.user.id);
+    }
+    catch {
+      console.warn("[admin] 部门只读授权读取失败，保留原有权限");
+    }
+    ctx = { ...ctx, user: { ...ctx.user, readTeamIds } };
+  }
   const authFailure = requireActionAuth(action, ctx);
   if (authFailure)
     return authFailure;
@@ -421,6 +435,7 @@ async function handleCoreAction(
         IsAdmin: isAdminUser(ctx.user),
         Role: ctx.user.role || "user",
         TeamId: ctx.user.teamId || null,
+        ...(ctx.user.readTeamIds?.length ? { ReadTeamIds: ctx.user.readTeamIds } : {}),
         MarketHubOrigin: resolveMarketHubOriginForUser(ctx.user.userName),
       });
     }

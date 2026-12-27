@@ -58,7 +58,7 @@ async function load() {
 function search() {
   appliedFilters = {
     ...filters,
-    teamId: userStore.isAdmin ? filters.teamId : "",
+    teamId: userStore.isAdmin || userStore.hasTeamViews ? filters.teamId : "",
     month: month.value,
   };
   pageIndex.value = 1;
@@ -72,7 +72,7 @@ function changePage(page: number, size: number) {
 }
 
 onMounted(async () => {
-  const options = await Promise.allSettled([getAdminUsers(), userStore.isAdmin ? getTeams() : Promise.resolve([])]);
+  const options = await Promise.allSettled([getAdminUsers(), userStore.isAdmin || userStore.hasTeamViews ? getTeams() : Promise.resolve([])]);
   if (options[0].status === "fulfilled")
     users.value = options[0].value;
   if (options[1].status === "fulfilled")
@@ -90,9 +90,9 @@ onMounted(async () => {
         <div class="admin-card__toolbar-left">
           <span class="admin-card__toolbar-label">查询月份</span>
           <el-date-picker v-model="month" type="month" value-format="YYYY-MM" format="YYYY年MM月" placeholder="选择月份" aria-label="查询月份" :clearable="false" size="small" style="width: 160px" @change="search" />
-          <el-select v-if="userStore.isAdmin" v-model="filters.teamId" clearable filterable placeholder="全部团队" aria-label="团队" size="small" style="width: 150px" @change="onTeamChange">
+          <el-select v-if="userStore.isAdmin || userStore.hasTeamViews" v-model="filters.teamId" clearable filterable placeholder="全部团队" aria-label="团队" size="small" style="width: 150px" @change="onTeamChange">
             <el-option v-for="team in teams" :key="team.id" :label="team.name" :value="team.id" />
-            <el-option label="未分组" value="__none__" />
+            <el-option v-if="userStore.isAdmin" label="未分组" value="__none__" />
           </el-select>
           <el-select v-model="filters.userId" clearable filterable placeholder="全部用户" aria-label="用户" size="small" style="width: 150px">
             <el-option v-for="u in userOptions" :key="u.id" :label="u.userName" :value="u.id" />
@@ -154,7 +154,7 @@ onMounted(async () => {
             <el-table-column prop="description" label="备注" min-width="220" />
             <el-table-column label="证据" width="100">
               <template #default="{ row }">
-                <el-button link type="primary" @click="evidenceLogId = row.id">
+                <el-button v-if="userStore.isAdmin || users.some(u => u.id === row.userId && !u.readOnly)" link type="primary" @click="evidenceLogId = row.id">
                   查看截图
                 </el-button>
               </template>

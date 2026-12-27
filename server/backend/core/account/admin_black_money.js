@@ -16,7 +16,7 @@ function monthBounds(value) {
   return { startAt: new Date(year, month - 1, 1).getTime(), endAt: new Date(year, month, 1).getTime() };
 }
 export async function listAdminBlackMoney(body, caller) {
-  assertLeaderOrAdmin(caller);
+  if (!caller?.readTeamIds?.length) assertLeaderOrAdmin(caller);
   const scope = await getAdminMonthReportScope(caller, { userId: body.userId, teamId: body.teamId });
   if (scope.error)
     throw new Error(scope.error);

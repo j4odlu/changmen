@@ -7,7 +7,7 @@ vi.mock("@changmen/db", async () => ({
 }));
 vi.mock("./order_store.js", async () => ({ ...await import("./order/dto.js"), ...await import("./order/date_key.js"), enrichOrdersBelongingToDate: ports.enrich }));
 vi.mock("../admin_tools/user_log_lookup.js", () => ({ lookupOrderLogs: ports.lookup, toAdminOrderLogPayload: ports.payload }));
-vi.mock("../auth/role_filter.js", () => ({ getVisibleUserIds: ports.visible, resolveVisibleUserIds: ports.resolve }));
+vi.mock("../auth/role_filter.js", () => ({ getVisibleUserIds: ports.visible, resolveReadUserIds: ports.resolve }));
 import { mapAdminOrderRow, attachPlayerDisplayToAdminOrders as attach, listAdminOrders, parseAdminOrderIdList, deleteAdminOrders, listAdminOrdersMatrix, listAdminOrderLogs } from "./admin_orders.js";
 const row = fields => ({ id: 1, user_id: "u", order_id: "order", provider: "OB", player_id: 0, create_at: 100, raw: {}, ...fields });
 const admin = { role: "admin" }, leader = { role: "leader" };

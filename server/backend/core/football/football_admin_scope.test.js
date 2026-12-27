@@ -54,3 +54,10 @@ it("filters OB for monthly queries with individual and team scopes", async () =>
   expect(selects[0][0]).toContain("user_id = $3::uuid");
   expect(selects[1][0]).toContain("user_id = ANY($3::uuid[])");
 });
+
+it("filters even an empty set of visible users before the football order limit", async () => {
+  await fetchFootballOrdersAdmin({ date: "2026-10-01", userIds: [] });
+  const [sql, params] = mocks.query.mock.calls.find(([sql]) => sql.includes("SELECT"));
+  expect(sql).toContain("o.user_id = ANY($3::uuid[])");
+  expect(params[2]).toEqual([]);
+});

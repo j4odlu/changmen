@@ -283,7 +283,7 @@ export async function fetchFootballOrderByVenueOrderId(userId, venueOrderId, ven
 }
 
 /**
- * @param {{ date?: string, userId?: string, limit?: number }} opts
+ * @param {{ date?: string, userId?: string, userIds?: string[], limit?: number }} opts
  */
 export async function fetchFootballOrdersAdmin(opts = {}) {
   const pool = getPgPool();
@@ -298,6 +298,10 @@ export async function fetchFootballOrdersAdmin(opts = {}) {
     const { dayStart, dayEnd } = localDayBounds(dateKey);
     params.push(dayStart, dayEnd);
     clauses.push(`o.placed_at >= $${params.length - 1} AND o.placed_at < $${params.length}`);
+  }
+  if (Array.isArray(opts.userIds)) {
+    params.push(opts.userIds);
+    clauses.push(`o.user_id = ANY($${params.length}::uuid[])`);
   }
   const userId = String(opts.userId || "").trim();
   if (userId) {

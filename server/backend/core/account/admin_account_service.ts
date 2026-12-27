@@ -11,7 +11,7 @@ import * as sb from "@changmen/db";
 import * as adminUsers from "@changmen/db/admin_users.js";
 import { accountProviderKey, resolveAccountMultiply } from "@changmen/shared/account_multiply";
 import { canAccessAdminPanel, isAdminUser } from "../auth/admin_auth.js";
-import { filterProfiles, getVisibleUserIds, resolveVisibleUserIds } from "../auth/role_filter.js";
+import { filterProfiles, getVisibleUserIds, resolveReadUserIds, resolveVisibleUserIds } from "../auth/role_filter.js";
 import { listProfileRows, loadAccountsForUser, loadProfileById } from "../db/store.js";
 import { listUserProfitRank, toDateKey } from "./order_store.js";
 import * as orderStore from "./order_store.js";
@@ -355,7 +355,7 @@ export async function getAdminDashboard(dateKey: unknown = toDateKey(Date.now())
     listUserProfitRank(dateKey, { includeExcluded: true }),
     sb.fetchOrdersAdminStats(dateKey),
   ]);
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const visibleIds = resolveReadUserIds(caller, allProfiles);
   const profiles = filterProfiles(allProfiles, visibleIds);
   const profitByUser = new Map(
     (Array.isArray(rank) ? rank : []).map(r => [String(r.UserName).toLowerCase(), r]),
@@ -406,7 +406,7 @@ export async function listAdminUsers(dateKey: unknown = toDateKey(Date.now()), c
     sb.fetchProfilesAdmin() as Promise<AdminProfile[]>,
     listUserProfitRank(dateKey, { includeExcluded: true }),
   ]);
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const visibleIds = resolveReadUserIds(caller, allProfiles);
   const profiles = filterProfiles(allProfiles, visibleIds);
   // 与 listAdminAccounts / Client_GetData(ACCOUNT) 一致：从 players 回源，避免运维改 owner 后内存缓存缺行
   await Promise.all((profiles || []).map(p => loadAccountsForUser(String(p.id))));
@@ -414,7 +414,26 @@ export async function listAdminUsers(dateKey: unknown = toDateKey(Date.now()), c
     (Array.isArray(rank) ? rank : []).map(r => [String(r.UserName).toLowerCase(), r]),
   );
   return profiles
-    .map(p => mapAdminUserRow(p, profitByUser))
+    .map((p) => {
+      const row = mapAdminUserRow(p, profitByUser);
+      if (!caller?.readTeamIds?.length || isAdminUser(caller)
+        || (caller.role === "leader" && (caller.teamId || caller.team_id)
+          && String(p.team_id) === String(caller.teamId || caller.team_id)))
+        return row;
+      // Use an allowlist for shared accounts. Never send login metadata or venue credentials.
+      const accounts = (row.accounts as RawRecord[]).map(account => ({
+        accountId: account.accountId, platform: account.platform, platformName: account.platformName,
+        playerName: account.playerName, balance: account.balance, currency: account.currency,
+        balanceUpdatedAt: account.balanceUpdatedAt, deleted: account.deleted,
+      }));
+      return {
+        id: row.id, userName: row.userName, teamId: row.teamId, readOnly: true,
+        isOnline: row.isOnline, lastActiveAt: row.lastActiveAt, accountCount: accounts.length,
+        accounts, setting: {}, todayMoney: row.todayMoney, todayCount: row.todayCount,
+        todayBetMoney: row.todayBetMoney, bettingEnabled: row.bettingEnabled, betMoney: row.betMoney,
+        bettingScheduled: row.bettingScheduled, bettingAutoOpenTime: row.bettingAutoOpenTime,
+      };
+    })
     .sort((a, b) => b.todayMoney - a.todayMoney);
 }
 
@@ -904,7 +923,7 @@ async function resolveAnalyticsUserIds(caller: PermissionProfile | null | undefi
   if (!caller || isAdminUser(caller))
     return undefined;
   const allProfiles = await sb.fetchProfilesAdmin() as AdminProfile[];
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const visibleIds = resolveReadUserIds(caller, allProfiles);
   return visibleIds ? [...visibleIds] : undefined;
 }
 
@@ -925,7 +944,7 @@ export async function getPlatformAnalytics(body: Record<string, unknown> = {}, c
 
 /** [changmen 扩展] 正 EV 历史统计（场馆 × 赔率区间） */
 export async function getValueBetOrderAnalytics(body: Record<string, unknown> = {}, caller: PermissionProfile | null = null): Promise<unknown> {
-  if (!canAccessAdminPanel(caller))
+  if (!canAccessAdminPanel(caller) && !caller?.readTeamIds?.length)
     throw new Error("无管理权限");
   const { startMs, endMs } = resolveAnalyticsRange(body);
   const userIds = await resolveAnalyticsUserIds(caller);

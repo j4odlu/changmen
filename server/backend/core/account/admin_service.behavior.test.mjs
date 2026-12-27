@@ -128,3 +128,28 @@ describe("admin account coordinator existing behavior", () => {
     expect(await service.assertProfileActive("u")).toBeUndefined(); expect(db.fetchProfileById).not.toHaveBeenCalled();
   });
 });
+
+it("keeps granted departments read-only without changing the leader's own team", async () => {
+  const caller = { ...leader, readTeamIds: ["cw"] };
+  db.fetchProfilesAdmin.mockResolvedValue([
+    profile(), profile({ id: "shared", user_name: "shared", team_id: "cw" }),
+    profile({ id: "outside", team_id: "kk" }),
+  ]);
+  host.getAccountsForUser.mockReturnValue([account({ token: "private", cookie: "private", mobile: "private" })]);
+  const list = await service.listAdminUsers("2026-12-27", caller);
+  expect(list.map(row => row.id)).toEqual(["u", "shared"]);
+  expect(list[0].readOnly).toBeUndefined();
+  expect(list[1]).toMatchObject({ readOnly: true, accounts: [{ balance: 12 }], setting: {} });
+  expect(JSON.stringify(list[1])).not.toContain("private");
+  expect(await service.getAdminDashboard("2026-12-27", caller)).toMatchObject({ userCount: 2 });
+  await service.getPlatformAnalytics({}, caller);
+  expect(db.fetchPlatformAnalytics.mock.calls[0][2]).toEqual(["u", "shared"]);
+  await expect(service.resetAdminUserPassword("shared", "123456", caller)).rejects.toThrow("无权");
+  await expect(service.updateAdminUserBetTarget("shared", true, caller)).rejects.toThrow("无权");
+  await expect(service.updateAdminAccountFields("shared", 7, { multiply: 2 }, caller)).rejects.toThrow("无权");
+  await expect(service.getAdminUserTradeAccounts("shared", "OB", caller)).rejects.toThrow("无权");
+  expect(users.resetManagedUserPassword).not.toHaveBeenCalled();
+  expect(host.updateAccountForUser).not.toHaveBeenCalled();
+  expect(host.updateUserSetting).not.toHaveBeenCalled();
+  expect((await service.listAdminUsers("2026-12-27", leader)).map(row => row.id)).toEqual(["u"]);
+});

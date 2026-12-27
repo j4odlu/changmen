@@ -89,12 +89,15 @@ export const useUserStore = defineStore("user", {
     isAdmin: false,
     role: "user" as "admin" | "leader" | "user",
     teamId: null as string | null,
+    readTeamIds: [] as string[],
   }),
 
   getters: {
     isLoggedIn: () => isWebAuthenticated(),
     isLeader: state => state.role === "leader",
-    canAccessAdmin: state => state.isAdmin || state.role === "leader",
+    hasTeamViews: state => state.readTeamIds.length > 0,
+    viewOnly: state => !state.isAdmin && state.role !== "leader" && state.readTeamIds.length > 0,
+    canAccessAdmin: state => state.isAdmin || state.role === "leader" || state.readTeamIds.length > 0,
 
     displayName(state): string {
       return state.hiddenUserName ? String(state.userId || "—") : state.userName;
@@ -136,6 +139,7 @@ export const useUserStore = defineStore("user", {
         this.isAdmin = info.IsAdmin === true || info.IsAdmin === 1;
         this.role = info.Role || "user";
         this.teamId = info.TeamId || null;
+        this.readTeamIds = info.ReadTeamIds ?? [];
         const cp = info.CreditPlateUserName?.trim();
         if (cp)
           this.creditPlateUserName = cp;
@@ -252,6 +256,7 @@ export const useUserStore = defineStore("user", {
       this.isAdmin = false;
       this.role = "user";
       this.teamId = null;
+      this.readTeamIds = [];
       this.ready = false;
       setAssignedMarketHubOrigin("");
       localStorage.removeItem(USER_KEY);

@@ -56,6 +56,7 @@ describe("realtime authentication and reply grant behavior", () => {
     user.role = "user"; expect(await module.authorizeRealtime(socket(), "TRADE:leader", "subscribe")).toBe(false); user.is_admin = 1; expect(await module.authorizeRealtime(socket(), "TRADE:leader", "subscribe")).toBe(true);
   });
   it("requires an existing target and exact team membership before parsing commands", async () => {
+    user.readTeamIds = ["other-team"];
     for (const target of ["other", "missing"]) expect(await module.authorizeRealtime(socket(), `USER:${target}`, "publish", publish("account"))).toBe(false);
     for (const action of ["account", "upload"]) expect(await module.authorizeRealtime(socket(), "USER:member", "publish", publish(action))).toBe(true);
     user.teamId = 7; profiles.get("member").teamId = "7"; expect(await module.authorizeRealtime(socket(), "USER:member", "publish", publish("upload"))).toBe(false);

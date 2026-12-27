@@ -6,6 +6,7 @@ export interface PermissionProfile {
   is_admin?: unknown;
   teamId?: unknown;
   team_id?: unknown;
+  readTeamIds?: readonly string[];
 }
 
 export interface AdminPermissionError extends Error {

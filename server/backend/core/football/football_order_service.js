@@ -249,7 +249,7 @@ export async function listOpenFootballOrders(user, body = {}) {
 /**
  * @param {Record<string, unknown>} body
  */
-export async function listAdminFootballOrders(body = {}) {
+export async function listAdminFootballOrders(body = {}, userIds) {
   const now = new Date();
   const fallback = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const date = String(body.date || "").trim() || fallback;
@@ -257,6 +257,7 @@ export async function listAdminFootballOrders(body = {}) {
   const footballRows = await sb.fetchFootballOrdersAdmin({
     date,
     userId,
+    ...(userIds ? { userIds } : {}),
     limit: 2000,
   });
   const list = footballRows.map(publicFootballOrder).filter(Boolean).filter(isObFootballOrder)

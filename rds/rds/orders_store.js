@@ -1069,7 +1069,7 @@ export async function fetchOrdersAdminPage({
       params.push(String(userId));
       where += ` AND user_id = $${params.length}`;
     }
-    else if (Array.isArray(userIds) && userIds.length) {
+    else if (Array.isArray(userIds)) {
       params.push(userIds);
       where += ` AND user_id = ANY($${params.length}::uuid[])`;
     }
@@ -1417,8 +1417,10 @@ export async function rebindOrderLink(userId, orderId, toLinkId) {
 }
 
 function appendUserIdsFilter(params, userIds) {
-  if (!Array.isArray(userIds) || !userIds.length)
+  if (!Array.isArray(userIds))
     return "";
+  if (!userIds.length)
+    return " AND FALSE";
   params.push(userIds);
   return ` AND user_id = ANY($${params.length}::uuid[])`;
 }

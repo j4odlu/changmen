@@ -12,7 +12,7 @@ interface PlayerRow extends Record<string, unknown> { id?: unknown; playerId?: u
 import * as sb from "@changmen/db";
 import { lookupOrderLogs, toAdminOrderLogPayload } from "../admin_tools/user_log_lookup.js";
 import { isAdminUser } from "../auth/admin_auth.js";
-import { getVisibleUserIds, resolveVisibleUserIds } from "../auth/role_filter.js";
+import { getVisibleUserIds, resolveReadUserIds } from "../auth/role_filter.js";
 import {
   enrichOrdersBelongingToDate,
   resolveStoredLink,
@@ -195,7 +195,7 @@ export async function listAdminOrders(body: AdminOrderQuery = {}, caller: Permis
   let userIds: string[] | undefined;
   if (caller && !isAdminUser(caller)) {
     const allProfiles = await sb.fetchProfilesAdmin();
-    const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+    const visibleIds = resolveReadUserIds(caller, allProfiles);
     if (visibleIds) {
       if (userId && !visibleIds.has(userId)) {
         return { date: dateKey, list: [], total: 0, pageIndex, pageSize, hasMore: false };
@@ -278,7 +278,7 @@ export async function listAdminOrdersMatrix(body: AdminOrderQuery = {}, caller: 
   let userIds: string[] | undefined;
   if (caller && !isAdminUser(caller)) {
     const allProfiles = await sb.fetchProfilesAdmin();
-    const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+    const visibleIds = resolveReadUserIds(caller, allProfiles);
     if (visibleIds)
       userIds = [...visibleIds];
   }
@@ -288,6 +288,7 @@ export async function listAdminOrdersMatrix(body: AdminOrderQuery = {}, caller: 
     provider: provider || undefined,
     userIds,
   };
+  if (userIds && !userIds.length) return { date: dateKey, list: [], total: 0 };
   const [rows, clientMatches] = await Promise.all([
     sb.fetchOrdersAdminAll(filter),
     sb.fetchClientMatches(),

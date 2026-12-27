@@ -77,3 +77,33 @@ export async function countManagedTeamMembers(id: unknown): Promise<number | nul
   const { rows } = await pool.query<ManagedCount>("SELECT COUNT(*)::int AS n FROM users WHERE team_id = $1", [id]);
   return rows[0]?.n ?? 0;
 }
+
+export async function getTeamViewIds(userId: string): Promise<string[]> {
+  const pool = await requirePool();
+  const { rows } = await pool.query<{ team_id: string }>(
+    "SELECT team_id FROM user_team_view_permissions WHERE user_id = $1 ORDER BY team_id", [userId],
+  );
+  return rows.map(row => row.team_id);
+}
+
+export async function replaceTeamViewIds(userId: string, ids: string[]): Promise<void> {
+  const client = await (await requirePool()).connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
+    if (!result.rows.length) throw new Error("用户不存在");
+    await client.query("DELETE FROM user_team_view_permissions WHERE user_id = $1", [userId]);
+    await client.query(
+      "INSERT INTO user_team_view_permissions(user_id, team_id) SELECT $1, unnest($2::text[])",
+      [userId, [...new Set(ids)]],
+    );
+    await client.query("COMMIT");
+  }
+  catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+  finally {
+    client.release();
+  }
+}

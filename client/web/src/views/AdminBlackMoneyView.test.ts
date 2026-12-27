@@ -17,6 +17,10 @@ vi.mock("element-plus/es/components/table/style/css", () => ({}));
 vi.mock("element-plus/es/components/table-column/style/css", () => ({}));
 vi.mock("element-plus/es/components/pagination/style/css", () => ({}));
 vi.mock("element-plus/es/components/loading/style/css", () => ({}));
+vi.mock("element-plus/es/components/tabs/style/css", () => ({}));
+vi.mock("element-plus/es/components/tab-pane/style/css", () => ({}));
+vi.mock("element-plus/es/components/radio-group/style/css", () => ({}));
+vi.mock("element-plus/es/components/radio-button/style/css", () => ({}));
 interface Host { children: Host[]; parent: Host | null }
 const node = (): Host => ({ children: [], parent: null });
 const renderer = createRenderer<Host, Host>({
@@ -32,6 +36,10 @@ const renderer = createRenderer<Host, Host>({
   nextSibling: () => null,
 });
 interface State {
+  optionsReady: boolean;
+  groupMode: "user" | "account" | "list";
+  groups: Map<string, { rows: { id: number }[] }>;
+  onTeamChange: () => Promise<void>;
   filters: { userId: string; teamId: string; keyword: string };
   month: string;
   result: unknown;
@@ -56,6 +64,43 @@ beforeEach(() => {
 });
 afterEach(() => { app?.unmount(); vi.useRealTimers(); });
 describe("黑钱查询页面", () => {
+  it("selects the first team and resets user and page when switching teams", async () => {
+    ports.teams.mockResolvedValue([{ id: "a", name: "甲" }, { id: "b", name: "乙" }]);
+    const state = await mount();
+    expect(ports.query).toHaveBeenCalledWith(expect.objectContaining({ teamId: "a" }));
+    state.filters.userId = "u";
+    state.pageIndex = 2;
+    state.filters.teamId = "b";
+    const switching = state.onTeamChange();
+    expect(state.result).toBeNull();
+    await switching;
+    expect(ports.query).toHaveBeenLastCalledWith(expect.objectContaining({ teamId: "b", userId: "", pageIndex: 1 }));
+  });
+  it("waits for the default team before enabling filters", async () => {
+    let finish!: (teams: unknown[]) => void;
+    ports.teams.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const state = await mount();
+    expect(state.optionsReady).toBe(false);
+    expect(ports.query).not.toHaveBeenCalled();
+    finish([{ id: "a", name: "甲" }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.optionsReady).toBe(true);
+    expect(state.filters.teamId).toBe("a");
+  });
+  it("groups by user by default and separates identically named users and accounts by ID", async () => {
+    const row = { userName: "同名", playerName: "同名账号", userId: "u", playerId: 1 };
+    ports.query.mockResolvedValue({ list: [
+      { ...row, id: 3 },
+      { ...row, id: 2, userId: "v" },
+      { ...row, id: 1, playerId: 2 },
+    ], total: 3, totals: [] });
+    const state = await mount();
+    expect(state.groupMode).toBe("user");
+    expect([...state.groups.values()].map(group => group.rows.map(r => r.id))).toEqual([[3, 1], [2]]);
+    state.groupMode = "account";
+    expect(state.groups.size).toBe(3);
+    expect(ports.query).toHaveBeenCalledTimes(1);
+  });
   it("queries on entry, applies filters on search and keeps applied filters when paging", async () => {
     const state = await mount();
     expect(ports.query).toHaveBeenCalledTimes(1);

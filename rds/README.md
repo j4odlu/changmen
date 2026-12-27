@@ -30,7 +30,7 @@ PostgreSQL / RDS **数据层唯一入口**。业务代码只 `import` 本包，�
 | `maintenance/` | 结构检查、初始化编排、观察表维护、目标迁移、结构统一及持久备份，以及对应维护测试；backend 旧入口已退役 |
 | `maintenance/legacy/` | 从 backend 分两批迁入的 140 个数据库诊断/迁移/事故修复/归档脚本；保留原执行参数与默认行为及已核对的历史资源位置 |
 | `order_link_filter.js` | LinkID / 套利链过滤 |
-| `assets/migrations/` | 43 个有效迁移 SQL 的主文件；历史 SQL 内容/checksum 不变 |
+| `assets/migrations/` | 44 个有效迁移 SQL 的主文件；历史 SQL 内容/checksum 不变 |
 | `assets/schema-baseline.json` | 结构核验基线主文件 |
 | `maintenance/assets.mjs` | 维护代码统一按自身包位置读取资产，不回退 backend 路径 |
 | `assets/archive/` | 不参与有效迁移的历史 SQL；目前保留已退役的 `002_prune_pg_cron.sql` |
@@ -41,7 +41,7 @@ PostgreSQL / RDS **数据层唯一入口**。业务代码只 `import` 本包，�
 
 [changmen 扩展] SQL 和结构基线现由本包 `assets/` 提供。在只有 DB/shared/storage、没有 `server/backend` 或浏览器依赖的干净安装中，已验证资产读取、只读核验、显式初始化、拒绝重放、观察表维护及结构统一检查。独立命令通过环境变量提供数据库配置，原 backend 宿主的配置加载与错误提示保持兼容；这不是生产发布或任意 npm 目录布局认证。
 
-43 个有效 SQL 与基线 JSON 共 44 份主资产保留原历史 checksum，旧 backend 副本不得恢复。仓库根执行只读文件核验：
+44 个有效 SQL 与基线 JSON 共 45 份主资产保留原历史 checksum，旧 backend 副本不得恢复。仓库根执行只读文件核验：
 
 ```text
 node scripts/verification/rds-assets.mjs --check

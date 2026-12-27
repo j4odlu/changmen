@@ -8,6 +8,7 @@ import { getAdminMonthReport, getAdminUsers, getTeams } from "@/api/admin";
 import AdminLayout from "@/components/admin/AdminLayout.vue";
 import MonthReportTable from "@/components/report/MonthReportTable.vue";
 import { useUserStore } from "@/stores/userStore";
+import { orderTeamHierarchy, teamDisplayLabel, teamSubtreeIds } from "@/shared/teamHierarchy";
 
 /** 与后端 role_filter.UNGROUPED_TEAM_ID 一致 */
 const UNGROUPED_TEAM_ID = "__none__";
@@ -26,6 +27,7 @@ const report = ref<MonthReportPayload | null>(null);
 const loadError = ref("");
 const filtersReady = ref(false);
 let loadSeq = 0;
+const orderedTeams = computed(() => orderTeamHierarchy(teams.value));
 
 interface UserGroup {
   teamId: string | null;
@@ -41,11 +43,28 @@ function sortUsersByName(list: AdminUserRow[]): AdminUserRow[] {
 
 // [changmen 扩展] 团队 Tab 与现有团队筛选共用状态，保留全站汇总入口。
 const teamTabs = computed(() => {
-  if (!userStore.isAdmin)
-    return [{ id: "", name: "本团队" }];
+  if (!userStore.isAdmin) {
+    const ownTeamId = String(userStore.teamId || "");
+    const visibleTeamIds = teamSubtreeIds(teams.value, ownTeamId);
+    const visible = orderedTeams.value.filter(item => visibleTeamIds.has(item.team.id));
+    const hasChildren = visible.some(item => item.team.id !== ownTeamId);
+    const tabs = [{ id: "", name: hasChildren ? "本团队（含下级）" : "本团队" }];
+    for (const item of visible) {
+      if (item.team.id !== ownTeamId)
+        tabs.push({ id: item.team.id, name: item.label });
+    }
+    const knownIds = new Set(tabs.map(team => team.id));
+    for (const user of users.value) {
+      if (user.teamId && visibleTeamIds.has(user.teamId) && !knownIds.has(user.teamId)) {
+        tabs.push({ id: user.teamId, name: user.teamId });
+        knownIds.add(user.teamId);
+      }
+    }
+    return tabs;
+  }
   const tabs = [
     { id: "", name: "全部团队" },
-    ...teams.value.map(team => ({ id: team.id, name: team.name })),
+    ...orderedTeams.value.map(item => ({ id: item.team.id, name: item.label })),
   ];
   const knownIds = new Set(tabs.map(team => team.id));
   for (const user of users.value) {
@@ -63,7 +82,7 @@ const selectedTeamName = computed(() => {
     return "";
   if (filterTeamId.value === UNGROUPED_TEAM_ID)
     return "未分组";
-  return teams.value.find(t => t.id === filterTeamId.value)?.name || filterTeamId.value;
+  return teamDisplayLabel(teams.value, filterTeamId.value) || filterTeamId.value;
 });
 
 const usersInSelectedTeam = computed(() => {
@@ -71,8 +90,10 @@ const usersInSelectedTeam = computed(() => {
   let list = users.value;
   if (tid === UNGROUPED_TEAM_ID)
     list = users.value.filter(u => !u.teamId);
-  else if (tid)
-    list = users.value.filter(u => u.teamId === tid);
+  else if (tid) {
+    const visibleTeamIds = teamSubtreeIds(teams.value, tid);
+    list = users.value.filter(u => Boolean(u.teamId) && visibleTeamIds.has(String(u.teamId)));
+  }
   return sortUsersByName(list);
 });
 
@@ -91,11 +112,11 @@ const userGroups = computed<UserGroup[]>(() => {
     map.get(key)!.push(u);
   }
   const groups: UserGroup[] = [];
-  for (const t of teams.value) {
-    const list = map.get(t.id);
+  for (const { team, label } of orderedTeams.value) {
+    const list = map.get(team.id);
     if (list?.length) {
-      groups.push({ teamId: t.id, label: t.name, users: sortUsersByName(list) });
-      map.delete(t.id);
+      groups.push({ teamId: team.id, label, users: sortUsersByName(list) });
+      map.delete(team.id);
     }
   }
   const none = map.get(UNGROUPED_TEAM_ID);
@@ -141,8 +162,6 @@ async function loadUsers() {
 }
 
 async function loadTeams() {
-  if (!userStore.isAdmin)
-    return;
   try {
     teams.value = await getTeams();
   }
@@ -159,7 +178,7 @@ async function load() {
     const payload = await getAdminMonthReport(
       month.value,
       filterUserId.value || undefined,
-      userStore.isAdmin ? (filterTeamId.value || undefined) : undefined,
+      filterTeamId.value || undefined,
     );
     if (seq !== loadSeq)
       return;
@@ -179,7 +198,7 @@ async function load() {
 
 function syncRouteQuery() {
   const q: Record<string, string> = {};
-  if (userStore.isAdmin && filterTeamId.value)
+  if (filterTeamId.value)
     q.teamId = filterTeamId.value;
   if (filterUserId.value) {
     q.userId = filterUserId.value;
@@ -235,9 +254,9 @@ onMounted(async () => {
     await router.replace({ name: "home" });
     return;
   }
-  if (!userStore.isAdmin)
-    filterTeamId.value = "";
   await Promise.all([loadUsers(), loadTeams()]);
+  if (filterTeamId.value && !teamTabs.value.some(team => team.id === filterTeamId.value))
+    filterTeamId.value = "";
   dropUserIfOutsideTeam();
   syncRouteQuery();
   filtersReady.value = true;
@@ -272,10 +291,10 @@ onMounted(async () => {
             style="width: 180px"
           >
             <el-option
-              v-for="t in teams"
-              :key="t.id"
-              :label="t.name"
-              :value="t.id"
+              v-for="opt in orderedTeams"
+              :key="opt.team.id"
+              :label="opt.label"
+              :value="opt.team.id"
             />
             <el-option
               :value="UNGROUPED_TEAM_ID"

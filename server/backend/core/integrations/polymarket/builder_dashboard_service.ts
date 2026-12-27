@@ -60,7 +60,8 @@ export async function getPolymarketBuilderDashboard(body: BuilderDashboardReques
 
   let userIds: string[] | undefined;
   const builderCode = resolvePolymarketBuilderCode();
-  const [polyWrap, allProfiles, pmPlayerRows] = await Promise.all([
+  const needsTeamScope = Boolean(caller && !isAdminUser(caller) && caller.role === "leader" && (caller.teamId || caller.team_id));
+  const [polyWrap, allProfiles, allTeams, pmPlayerRows] = await Promise.all([
     fetchAllBuilderTrades({ afterSec, beforeSec, maxPages, maxTrades })
       .then(result => ({ result, fetchError: "" }))
       .catch((err) => {
@@ -78,12 +79,13 @@ export async function getPolymarketBuilderDashboard(body: BuilderDashboardReques
         };
       }),
     sb.fetchProfilesAdmin(),
+    needsTeamScope ? sb.fetchTeams() : Promise.resolve([]),
     sb.fetchPolymarketPlayersForTradeLookup(),
   ]);
   const polyResult = polyWrap.result;
 
   if (caller && !isAdminUser(caller)) {
-    const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+    const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
     if (visibleIds)
       userIds = [...visibleIds];
   }

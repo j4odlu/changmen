@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ fetch: vi.fn() }));
-vi.mock("@changmen/db", () => ({ fetchProfilesAdmin: h.fetch }));
+const h = vi.hoisted(() => ({ fetch: vi.fn(), fetchTeams: vi.fn() }));
+vi.mock("@changmen/db", () => ({ fetchProfilesAdmin: h.fetch, fetchTeams: h.fetchTeams }));
 import { UNGROUPED_TEAM_ID, resolveVisibleUserIds, getVisibleUserIds, filterProfiles, filterUserIdsByTeam, resolveAdminMonthReportScope, getAdminMonthReportScope } from "./role_filter.js";
 const leader = { id: "leader", role: "leader", teamId: "team" };
 const rows = [{ id: "first", team_id: "team" }, { id: "second", teamId: "team" }, { id: "other", team_id: "other" }, { id: "none" }];
-beforeEach(() => { vi.resetAllMocks(); h.fetch.mockResolvedValue(rows); });
+beforeEach(() => { vi.resetAllMocks(); h.fetch.mockResolvedValue(rows); h.fetchTeams.mockResolvedValue([]); });
 
 describe("admin visibility and report scope behavior", () => {
   it("retains unrestricted null and strict admin flag comparisons", () => {
@@ -75,5 +75,59 @@ describe("admin visibility and report scope behavior", () => {
     expect(resolveAdminMonthReportScope(null, query, rows)).toEqual({ userId: "first" }); expect(userReads).toBe(3); expect(userConversions).toBe(2);
     const reason = Error("conversion"); expect(() => filterUserIdsByTeam(rows, { toString() { throw reason; } })).toThrow(reason);
     expect(() => filterUserIdsByTeam([null], "")).toThrow(TypeError); expect(() => filterProfiles([null], new Set())).toThrow(TypeError);
+  });
+  it("grants parent leaders their whole subtree and keeps child leaders below their own team", () => {
+    const teams = [
+      { id: "root", parent_team_id: null },
+      { id: "kk", parent_team_id: "root" },
+      { id: "cw", parent_team_id: "root" },
+      { id: "kk-child", parent_team_id: "kk" },
+      { id: "other", parent_team_id: null },
+    ];
+    const profiles = [
+      { id: "root-member", team_id: "root" },
+      { id: "kk-member", team_id: "kk" },
+      { id: "cw-member", team_id: "cw" },
+      { id: "kk-child-member", team_id: "kk-child" },
+      { id: "other-member", team_id: "other" },
+    ];
+    const rootLeader = { id: "root-leader", role: "leader", teamId: "root" };
+    expect([...resolveVisibleUserIds(rootLeader, profiles, teams)]).toEqual(["root-member", "kk-member", "cw-member", "kk-child-member"]);
+    expect([...resolveVisibleUserIds({ ...rootLeader, teamId: "kk" }, profiles, teams)]).toEqual(["kk-member", "kk-child-member"]);
+    expect([...resolveVisibleUserIds(rootLeader, profiles)]).toEqual(["root-member"]);
+    expect(filterUserIdsByTeam(profiles, "root", null, teams)).toEqual(["root-member", "kk-member", "cw-member", "kk-child-member"]);
+    expect(filterUserIdsByTeam(profiles, "kk", null, teams)).toEqual(["kk-member", "kk-child-member"]);
+  });
+  it("applies descendant scope to leader report tabs and admin team filters", () => {
+    const teams = [
+      { id: "root", parent_team_id: null },
+      { id: "kk", parent_team_id: "root" },
+      { id: "cw", parent_team_id: "root" },
+      { id: "other", parent_team_id: null },
+    ];
+    const profiles = [
+      { id: "root-member", team_id: "root" },
+      { id: "kk-member", team_id: "kk" },
+      { id: "cw-member", team_id: "cw" },
+      { id: "other-member", team_id: "other" },
+    ];
+    const rootLeader = { id: "root-leader", role: "leader", teamId: "root" };
+    expect(resolveAdminMonthReportScope(rootLeader, {}, profiles, teams)).toEqual({ userIds: ["root-member", "kk-member", "cw-member"] });
+    expect(resolveAdminMonthReportScope(rootLeader, { teamId: "kk" }, profiles, teams)).toEqual({ userIds: ["kk-member"] });
+    expect(resolveAdminMonthReportScope(rootLeader, { teamId: "other" }, profiles, teams)).toEqual({ error: "无权查看该团队的报表" });
+    expect(resolveAdminMonthReportScope({ ...rootLeader, teamId: "kk" }, { teamId: "root" }, profiles, teams)).toEqual({ error: "无权查看该团队的报表" });
+    expect(resolveAdminMonthReportScope({ role: "admin" }, { teamId: "root" }, profiles, teams)).toEqual({ userIds: ["root-member", "kk-member", "cw-member"] });
+  });
+  it("loads teams only when hierarchy affects the visible scope", async () => {
+    h.fetchTeams.mockResolvedValue([{ id: "team" }, { id: "child", parent_team_id: "team" }]);
+    h.fetch.mockResolvedValue([...rows, { id: "child-member", team_id: "child" }]);
+    expect([...await getVisibleUserIds(leader)]).toEqual(["first", "second", "child-member"]);
+    expect(h.fetchTeams).toHaveBeenCalledTimes(1);
+    h.fetchTeams.mockClear();
+    expect(await getAdminMonthReportScope(leader, {})).toEqual({ userIds: ["first", "second", "child-member"] });
+    expect(h.fetchTeams).toHaveBeenCalledTimes(1);
+    h.fetchTeams.mockClear();
+    expect(await getAdminMonthReportScope({ role: "admin" }, { userId: "first" })).toEqual({ userId: "first" });
+    expect(h.fetchTeams).not.toHaveBeenCalled();
   });
 });

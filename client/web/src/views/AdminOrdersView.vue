@@ -14,6 +14,7 @@ import { compareAdminAccountKeys } from "@/shared/adminAccountSort";
 import { adminAccountStubFromOrder, adminOrderDisplayProvider, countAdminPrimaryOrders } from "@/shared/adminOrderDisplay";
 import { sumAdminOrdersMoneyCny } from "@/shared/adminOrderMoney";
 import { todayKey } from "@/shared/dateKey";
+import { orderTeamHierarchy, teamDisplayLabel, teamSubtreeIds } from "@/shared/teamHierarchy";
 import { useUserStore } from "@/stores/userStore";
 
 type GroupMode = "user" | "account";
@@ -121,16 +122,19 @@ const accountById = computed(() => {
 });
 
 // [changmen 扩展] 管理端按团队切换订单，团队归属沿用用户管理数据。
+const orderedTeams = computed(() => orderTeamHierarchy(teams.value));
 const teamTabs = computed(() => {
-  const visibleTeams = userStore.isAdmin
-    ? teams.value
-    : teams.value.filter(team => team.id === userStore.teamId
-      || users.value.some(user => user.teamId === team.id));
-  const tabs = visibleTeams.map(team => ({ id: team.id, name: team.name }));
+  const visibleTeamIds = userStore.isAdmin
+    ? null
+    : teamSubtreeIds(teams.value, String(userStore.teamId || ""));
+  const visibleTeams = orderedTeams.value.filter(item =>
+    !visibleTeamIds || visibleTeamIds.has(item.team.id));
+  const tabs = visibleTeams.map(item => ({ id: item.team.id, name: item.label }));
   const knownIds = new Set(tabs.map(team => team.id));
   for (const user of users.value) {
-    if (user.teamId && !knownIds.has(user.teamId)) {
-      tabs.push({ id: user.teamId, name: user.teamId });
+    if (user.teamId && !knownIds.has(user.teamId)
+      && (!visibleTeamIds || visibleTeamIds.has(user.teamId))) {
+      tabs.push({ id: user.teamId, name: teamDisplayLabel(teams.value, user.teamId) });
       knownIds.add(user.teamId);
     }
   }
@@ -146,14 +150,23 @@ const selectedTeamName = computed(() =>
   teamTabs.value.find(team => team.id === activeTeamId.value)?.name || "团队",
 );
 
-const teamUsers = computed(() => users.value.filter(user =>
-  (user.teamId || UNGROUPED_TEAM_ID) === activeTeamId.value,
-));
+const activeTeamScopeIds = computed(() =>
+  activeTeamId.value === UNGROUPED_TEAM_ID ? new Set<string>() : teamSubtreeIds(teams.value, activeTeamId.value));
+
+function userBelongsToActiveTeam(teamId: string | null | undefined): boolean {
+  if (teamId === UNGROUPED_TEAM_ID)
+    teamId = null;
+  if (activeTeamId.value === UNGROUPED_TEAM_ID)
+    return !teamId;
+  return Boolean(teamId) && activeTeamScopeIds.value.has(String(teamId));
+}
+
+const teamUsers = computed(() => users.value.filter(user => userBelongsToActiveTeam(user.teamId)));
 
 const filteredOrders = computed(() => {
   const userTeams = new Map(users.value.map(user => [user.id, user.teamId || UNGROUPED_TEAM_ID]));
   let list = orders.value.filter(row =>
-    (userTeams.get(row.userId) || UNGROUPED_TEAM_ID) === activeTeamId.value,
+    userBelongsToActiveTeam(userTeams.get(row.userId) || null),
   );
   if (filterUserId.value)
     list = list.filter(r => r.userId === filterUserId.value);
@@ -334,7 +347,7 @@ async function refresh() {
   if (filterUserId.value && !teamUsers.value.some(user => user.id === filterUserId.value))
     filterUserId.value = "";
   const selectedAccountUser = accountById.value.get(filterPlayerId.value)?.user;
-  if (selectedAccountUser && (selectedAccountUser.teamId || UNGROUPED_TEAM_ID) !== activeTeamId.value)
+  if (selectedAccountUser && !userBelongsToActiveTeam(selectedAccountUser.teamId))
     filterPlayerId.value = 0;
   syncRouteQuery();
 }

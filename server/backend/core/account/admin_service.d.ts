@@ -46,8 +46,8 @@ export declare function updateAdminUserBetTarget(userId: unknown, betTarget: unk
 export declare function assertProfileActive(userId?: unknown): Promise<void>;
 export declare function setAdminUserAdmin(userId: unknown, isAdmin: unknown, operatorUserId?: unknown): Promise<unknown>;
 export declare function setAdminUserRole(userId: unknown, role: unknown, teamId?: unknown, operatorUserId?: unknown): Promise<unknown>;
-export declare function listTeams(): Promise<unknown>;
-export declare function upsertTeam(id: unknown, name: unknown): Promise<unknown>;
+export declare function listTeams(caller?: PermissionProfile | null): Promise<unknown>;
+export declare function upsertTeam(id: unknown, name: unknown, parentTeamId?: unknown): Promise<unknown>;
 export declare function deleteTeam(id: unknown): Promise<unknown>;
 export declare function getPlatformAnalytics(body?: Record<string, unknown>, caller?: PermissionProfile | null): Promise<unknown>;
 export declare function getValueBetOrderAnalytics(body?: Record<string, unknown>, caller?: PermissionProfile | null): Promise<unknown>;

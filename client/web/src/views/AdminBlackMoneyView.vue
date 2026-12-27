@@ -6,6 +6,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { getAdminBlackMoney, getAdminUsers, getTeams } from "@/api/admin";
 import MoneyEvidenceDialog from "@/components/account/MoneyEvidenceDialog.vue";
 import AdminLayout from "@/components/admin/AdminLayout.vue";
+import { orderTeamHierarchy, teamSubtreeIds } from "@/shared/teamHierarchy";
 import { useUserStore } from "@/stores/userStore";
 import { ALL_PLATFORMS } from "@/types/userConfig";
 
@@ -24,11 +25,18 @@ const pageIndex = ref(1);
 const pageSize = ref(20);
 let sequence = 0;
 let appliedFilters: Record<string, unknown> = {};
+const orderedTeams = computed(() => orderTeamHierarchy(teams.value));
 
-const userOptions = computed(() => users.value
-  .filter(u => !filters.teamId || (filters.teamId === "__none__" ? !u.teamId : u.teamId === filters.teamId))
-  .slice()
-  .sort((a, b) => a.userName.localeCompare(b.userName, "zh-CN")));
+const userOptions = computed(() => {
+  const selectedTeamIds = filters.teamId && filters.teamId !== "__none__"
+    ? teamSubtreeIds(teams.value, filters.teamId)
+    : null;
+  return users.value
+    .filter(u => !filters.teamId
+      || (filters.teamId === "__none__" ? !u.teamId : Boolean(u.teamId) && Boolean(selectedTeamIds?.has(String(u.teamId)))))
+    .slice()
+    .sort((a, b) => a.userName.localeCompare(b.userName, "zh-CN"));
+});
 
 function onTeamChange() {
   filters.userId = "";
@@ -91,7 +99,7 @@ onMounted(async () => {
           <span class="admin-card__toolbar-label">查询月份</span>
           <el-date-picker v-model="month" type="month" value-format="YYYY-MM" format="YYYY年MM月" placeholder="选择月份" aria-label="查询月份" :clearable="false" size="small" style="width: 160px" @change="search" />
           <el-select v-if="userStore.isAdmin" v-model="filters.teamId" clearable filterable placeholder="全部团队" aria-label="团队" size="small" style="width: 150px" @change="onTeamChange">
-            <el-option v-for="team in teams" :key="team.id" :label="team.name" :value="team.id" />
+            <el-option v-for="opt in orderedTeams" :key="opt.team.id" :label="opt.label" :value="opt.team.id" />
             <el-option label="未分组" value="__none__" />
           </el-select>
           <el-select v-model="filters.userId" clearable filterable placeholder="全部用户" aria-label="用户" size="small" style="width: 150px">

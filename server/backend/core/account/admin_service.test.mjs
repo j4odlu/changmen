@@ -61,6 +61,7 @@ vi.mock("@changmen/db", () => ({
         }
       : null
   )),
+  fetchTeams: vi.fn(async () => []),
   fetchProfilesAdmin: vi.fn(async () => [
     {
       id: "u1",

@@ -53,7 +53,7 @@ await withTemporaryPostgres(async ({ temporary }) => {
   try {
     const read = await evaluate(`import assert from 'node:assert/strict';import{createRequire}from'node:module';
       const assets=await import(${JSON.stringify(pathToFileURL(path.join(root, "rds/maintenance/assets.mjs")).href)});
-      assert.equal(assets.listRdsMigrationNames().length,43);assert(assets.readRdsMigrationSql('001_baseline.sql').includes('CREATE'));
+      assert.equal(assets.listRdsMigrationNames().length,44);assert(assets.readRdsMigrationSql('001_baseline.sql').includes('CREATE'));
       const storage=await import('@changmen/storage/runtime_version');assert.equal(typeof storage.readSourceVersion,'function');
       const identity=await import('@changmen/match-identity');const keys=await import('@changmen/match-identity/teams/team_key.js');
       assert.equal(identity.normalizeTeam('LAG Gaming'),'lag');assert.equal(keys.normalizeTeam,identity.normalizeTeam);assert.equal(identity.stableBetId(2,3),8195);
@@ -65,8 +65,8 @@ await withTemporaryPostgres(async ({ temporary }) => {
     assert.equal((await client.query("SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public'")).rows[0].n, 0);
     checks.push("default commands reject an empty database without creating any table");
     assert.match((await command("apply-rds-schema", ["--initialize"])).stdout, /空库初始化完成/);
-    const before = await ledger(); assert.equal(before.length, 43);
-    checks.push("explicit initialization reads all 43 unchanged migrations from the data package");
+    const before = await ledger(); assert.equal(before.length, 44);
+    checks.push("explicit initialization reads all 44 unchanged migrations from the data package");
     for (const name of ["check-rds-schema", "apply-rds-schema"]) await command(name);
     assert.deepEqual(await ledger(), before); checks.push("successful default commands remain read-only and preserve ledger timestamps");
     await assert.rejects(command("apply-rds-schema", ["--initialize"]), error => error.code === 1 && /数据库已有业务表/.test(error.stderr));

@@ -48,6 +48,7 @@ export const RDS_MIGRATIONS = [
   "043_auth_session_audit.sql",
   "044_auth_sessions.sql",
   "045_pod_ray_execution.sql",
+  "046_team_hierarchy.sql",
   ...ORDER_OBSERVATION_MIGRATIONS,
   "20261015_reconcile_archive_schema.sql",
 ];

@@ -1,7 +1,7 @@
 /// <reference path="./storage_pool_port.d.ts" />
 import type { RdsPool } from "./storage_query_port.d.ts";
 export interface ProfileRow extends Record<string, unknown> { id: string; user_name: string; is_admin?: unknown; role?: unknown; team_id?: unknown; accounts?: unknown; betting_config?: unknown; collect_config?: unknown; preferences?: unknown; created_at?: unknown; updated_at?: unknown; leaderboard_excluded?: unknown }
-export interface TeamRow extends Record<string, unknown> { id: string; name: string; created_at?: unknown; updated_at?: unknown }
+export interface TeamRow extends Record<string, unknown> { id: string; name: string; parent_team_id?: string | null; created_at?: unknown; updated_at?: unknown }
 export interface ProfileInsert extends Record<string, unknown> { id?: unknown; user_name?: unknown; accounts?: unknown; betting_config?: unknown; collect_config?: unknown; preferences?: unknown; created_at?: unknown; updated_at?: unknown }
 export interface PresenceOptions { onlyIfNewer?: boolean }
 
@@ -358,16 +358,16 @@ export async function fetchTeams() {
   }
 }
 
-export async function upsertTeam(id: unknown, name: unknown) {
+export async function upsertTeam(id: unknown, name: unknown, parentTeamId: unknown = null) {
   const pool = (getPgPool as () => RdsPool | null)();
   if (!pool)
     return false;
   const now = Date.now();
   try {
     await pool.query(
-      `INSERT INTO teams (id, name, created_at, updated_at) VALUES ($1, $2, $3, $3)
-       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, updated_at = EXCLUDED.updated_at`,
-      [String(id), String(name), now],
+      `INSERT INTO teams (id, name, parent_team_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, parent_team_id = EXCLUDED.parent_team_id, updated_at = EXCLUDED.updated_at`,
+      [String(id), String(name), parentTeamId ? String(parentTeamId) : null, now],
     );
     return true;
   }

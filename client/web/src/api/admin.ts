@@ -144,6 +144,7 @@ export async function setAdminUserRole(
 export interface TeamRow {
   id: string;
   name: string;
+  parent_team_id?: string | null;
   created_at?: number;
   updated_at?: number;
 }
@@ -152,8 +153,8 @@ export async function getTeams(): Promise<TeamRow[]> {
   return unwrap(await post<TeamRow[]>("Client_AdminTeams", {}));
 }
 
-export async function upsertTeam(id: string, name: string) {
-  return unwrap(await post<TeamRow>("Client_AdminUpsertTeam", { id, name }));
+export async function upsertTeam(id: string, name: string, parentTeamId: string | null) {
+  return unwrap(await post<TeamRow>("Client_AdminUpsertTeam", { id, name, parentTeamId }));
 }
 
 export async function deleteTeam(id: string) {

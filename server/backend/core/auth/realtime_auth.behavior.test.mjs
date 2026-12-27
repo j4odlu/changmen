@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ identity: vi.fn(), profile: vi.fn(), origin: vi.fn(), cookie: vi.fn(), cert: vi.fn(), db: { authGetUserStatus: vi.fn() } }));
+const h = vi.hoisted(() => ({ identity: vi.fn(), profile: vi.fn(), origin: vi.fn(), cookie: vi.fn(), cert: vi.fn(), db: { authGetUserStatus: vi.fn(), fetchTeams: vi.fn() } }));
 vi.mock("@changmen/db", () => h.db);
 vi.mock("../db/store.js", () => ({ loadProfileById: h.profile }));
 vi.mock("./identity.ts", () => ({ authenticateIdentity: h.identity }));
@@ -14,6 +14,7 @@ beforeEach(async () => {
   user = { id: "leader", role: "leader", teamId: "team", setting: {} }; identity = { userId: "leader", sessionId: "epoch" };
   profiles = new Map([["leader", user], ["member", { id: "member", role: "user", teamId: "team" }], ["other", { id: "other", role: "user", teamId: "other-team" }]]);
   h.origin.mockReturnValue(true); h.cookie.mockReturnValue("opaque"); h.cert.mockReturnValue({ certCn: "owner" }); h.identity.mockResolvedValue(identity); h.profile.mockImplementation(async id => profiles.get(id));
+  h.db.fetchTeams.mockResolvedValue([]);
   vi.spyOn(Date, "now").mockReturnValue(1_000);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -92,5 +93,22 @@ describe("realtime authentication and reply grant behavior", () => {
     for (let i = 0; i < 1000; i++) expect(await query(String(i))).toBe(true);
     expect(await query("overflow")).toBe(false); expect(await query("0")).toBe(false);
     Date.now.mockReturnValue(31_000); expect(await query("after-expiry")).toBe(true);
+  });
+  it("lets parent-team leaders operate on descendant teams without granting access to parents or siblings", async () => {
+    h.db.fetchTeams.mockResolvedValue([
+      { id: "team", parent_team_id: null },
+      { id: "child", parent_team_id: "team" },
+      { id: "grand", parent_team_id: "child" },
+      { id: "sibling", parent_team_id: null },
+    ]);
+    profiles.set("child", { id: "child", role: "user", teamId: "child" });
+    profiles.set("grand", { id: "grand", role: "user", teamId: "grand" });
+    profiles.set("sibling", { id: "sibling", role: "user", teamId: "sibling" });
+    for (const target of ["member", "child", "grand"])
+      expect(await module.authorizeRealtime(socket(), `USER:${target}`, "publish", publish("account"))).toBe(true);
+    expect(await module.authorizeRealtime(socket(), "USER:sibling", "publish", publish("account"))).toBe(false);
+    user.teamId = "child";
+    expect(await module.authorizeRealtime(socket(), "USER:grand", "publish", publish("upload"))).toBe(true);
+    expect(await module.authorizeRealtime(socket(), "USER:member", "publish", publish("upload"))).toBe(false);
   });
 });

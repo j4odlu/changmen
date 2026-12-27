@@ -194,8 +194,11 @@ export async function listAdminOrders(body: AdminOrderQuery = {}, caller: Permis
 
   let userIds: string[] | undefined;
   if (caller && !isAdminUser(caller)) {
-    const allProfiles = await sb.fetchProfilesAdmin();
-    const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+    const [allProfiles, allTeams] = await Promise.all([
+      sb.fetchProfilesAdmin(),
+      sb.fetchTeams(),
+    ]);
+    const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
     if (visibleIds) {
       if (userId && !visibleIds.has(userId)) {
         return { date: dateKey, list: [], total: 0, pageIndex, pageSize, hasMore: false };
@@ -277,8 +280,11 @@ export async function listAdminOrdersMatrix(body: AdminOrderQuery = {}, caller: 
 
   let userIds: string[] | undefined;
   if (caller && !isAdminUser(caller)) {
-    const allProfiles = await sb.fetchProfilesAdmin();
-    const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+    const [allProfiles, allTeams] = await Promise.all([
+      sb.fetchProfilesAdmin(),
+      sb.fetchTeams(),
+    ]);
+    const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
     if (visibleIds)
       userIds = [...visibleIds];
   }

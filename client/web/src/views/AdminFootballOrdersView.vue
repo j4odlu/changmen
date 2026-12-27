@@ -14,6 +14,7 @@ import FootballOrderList from "@/components/football/FootballOrderList.vue";
 import OrderDateNav from "@/components/order/OrderDateNav.vue";
 import { todayKey } from "@/shared/dateKey";
 import { compareAdminAccountKeys } from "@/shared/adminAccountSort";
+import { orderTeamHierarchy, teamDisplayLabel, teamSubtreeIds } from "@/shared/teamHierarchy";
 import { footballOrderSettledProfit } from "@/runtime/podSportOrders";
 import { useUserStore } from "@/stores/userStore";
 
@@ -126,16 +127,19 @@ function toAdminOrderRow(row: FootballOrderDto): AdminOrderRow {
 }
 
 // [changmen 扩展] 足球订单沿用电竞订单的团队 Tab 与用户归属。
+const orderedTeams = computed(() => orderTeamHierarchy(teams.value));
 const teamTabs = computed(() => {
-  const visibleTeams = userStore.isAdmin
-    ? teams.value
-    : teams.value.filter(team => team.id === userStore.teamId
-      || users.value.some(user => user.teamId === team.id));
-  const tabs = visibleTeams.map(team => ({ id: team.id, name: team.name }));
+  const visibleTeamIds = userStore.isAdmin
+    ? null
+    : teamSubtreeIds(teams.value, String(userStore.teamId || ""));
+  const visibleTeams = orderedTeams.value.filter(item =>
+    !visibleTeamIds || visibleTeamIds.has(item.team.id));
+  const tabs = visibleTeams.map(item => ({ id: item.team.id, name: item.label }));
   const knownIds = new Set(tabs.map(team => team.id));
   for (const user of users.value) {
-    if (user.teamId && !knownIds.has(user.teamId)) {
-      tabs.push({ id: user.teamId, name: user.teamId });
+    if (user.teamId && !knownIds.has(user.teamId)
+      && (!visibleTeamIds || visibleTeamIds.has(user.teamId))) {
+      tabs.push({ id: user.teamId, name: teamDisplayLabel(teams.value, user.teamId) });
       knownIds.add(user.teamId);
     }
   }
@@ -151,9 +155,18 @@ const selectedTeamName = computed(() =>
   teamTabs.value.find(team => team.id === activeTeamId.value)?.name || "团队",
 );
 
-const teamUsers = computed(() => users.value.filter(user =>
-  (user.teamId || UNGROUPED_TEAM_ID) === activeTeamId.value,
-));
+const activeTeamScopeIds = computed(() =>
+  activeTeamId.value === UNGROUPED_TEAM_ID ? new Set<string>() : teamSubtreeIds(teams.value, activeTeamId.value));
+
+function userBelongsToActiveTeam(teamId: string | null | undefined): boolean {
+  if (teamId === UNGROUPED_TEAM_ID)
+    teamId = null;
+  if (activeTeamId.value === UNGROUPED_TEAM_ID)
+    return !teamId;
+  return Boolean(teamId) && activeTeamScopeIds.value.has(String(teamId));
+}
+
+const teamUsers = computed(() => users.value.filter(user => userBelongsToActiveTeam(user.teamId)));
 
 const userFilterOptions = computed(() =>
   [...teamUsers.value]
@@ -167,7 +180,7 @@ const userFilterOptions = computed(() =>
 const filteredOrders = computed(() => {
   const userTeams = new Map(users.value.map(user => [user.id, user.teamId || UNGROUPED_TEAM_ID]));
   const list = orders.value.filter(row =>
-    (userTeams.get(String(row.userId || "")) || UNGROUPED_TEAM_ID) === activeTeamId.value,
+    userBelongsToActiveTeam(userTeams.get(String(row.userId || "")) || null),
   );
   if (!filterUserId.value)
     return list;

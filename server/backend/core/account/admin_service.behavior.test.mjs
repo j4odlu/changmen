@@ -116,7 +116,31 @@ describe("admin account coordinator existing behavior", () => {
     db.fetchTeams.mockResolvedValue([{ id: "new" }]); expect(await service.setAdminUserRole("u", "leader", "new")).toMatchObject({ role: "leader", teamId: "new" }); expect(db.updateUserRole.mock.invocationCallOrder[0]).toBeLessThan(db.updateUserTeamId.mock.invocationCallOrder[0]); expect(db.updateUserTeamId.mock.invocationCallOrder[0]).toBeLessThan(cache.loadProfileById.mock.invocationCallOrder[0]);
   });
   it("refuses occupied team deletion before deleting and preserves generated team IDs", async () => {
-    users.countManagedTeamMembers.mockResolvedValueOnce(3); await expect(service.deleteTeam("t")).rejects.toThrow("团队内还有 3 个成员"); expect(db.deleteTeam).not.toHaveBeenCalled(); expect(await service.upsertTeam("", " Name ")).toEqual({ id: `t${Date.now().toString(36)}`, name: "Name" });
+    users.countManagedTeamMembers.mockResolvedValueOnce(3); await expect(service.deleteTeam("t")).rejects.toThrow("团队内还有 3 个成员"); expect(db.deleteTeam).not.toHaveBeenCalled(); expect(await service.upsertTeam("", " Name ")).toEqual({ id: `t${Date.now().toString(36)}`, name: "Name", parent_team_id: null });
+  });
+  it("moves teams under existing parents while rejecting self, missing and cyclic parents", async () => {
+    db.fetchTeams.mockResolvedValue([{ id: "root", name: "KAXI", parent_team_id: null }, { id: "kk", name: "KK", parent_team_id: "root" }, { id: "cw", name: "CW", parent_team_id: "kk" }]);
+    expect(await service.upsertTeam("kk", "KK", "root")).toEqual({ id: "kk", name: "KK", parent_team_id: "root" });
+    expect(db.upsertTeam).toHaveBeenLastCalledWith("kk", "KK", "root");
+    await expect(service.upsertTeam("kk", "KK", "kk")).rejects.toThrow("不能是当前团队");
+    await expect(service.upsertTeam("kk", "KK", "missing")).rejects.toThrow("不存在");
+    await expect(service.upsertTeam("root", "KAXI", "cw")).rejects.toThrow("不能把当前团队的下级设为上级团队");
+    expect(db.upsertTeam).toHaveBeenCalledTimes(1);
+  });
+  it("keeps a parent on omitted updates and clears it on an explicit null", async () => {
+    db.fetchTeams.mockResolvedValue([{ id: "root", name: "KAXI" }, { id: "kk", name: "KK", parent_team_id: "root" }]);
+    expect(await service.upsertTeam("kk", "KK rename")).toEqual({ id: "kk", name: "KK rename", parent_team_id: "root" });
+    expect(await service.upsertTeam("kk", "KK rename", null)).toEqual({ id: "kk", name: "KK rename", parent_team_id: null });
+    expect(db.upsertTeam.mock.calls.map(call => call[2])).toEqual(["root", null]);
+  });
+  it("returns only the leader's team subtree and blocks deleting parents with children", async () => {
+    db.fetchTeams.mockResolvedValue([{ id: "root", name: "KAXI" }, { id: "kk", name: "KK", parent_team_id: "root" }, { id: "cw", name: "CW", parent_team_id: "root" }, { id: "other", name: "Other" }]);
+    expect(await service.listTeams({ id: "l", role: "leader", teamId: "root" })).toEqual([{ id: "root", name: "KAXI" }, { id: "kk", name: "KK", parent_team_id: "root" }, { id: "cw", name: "CW", parent_team_id: "root" }]);
+    expect(await service.listTeams(admin)).toHaveLength(4);
+    expect(await service.listTeams({ id: "u", role: "user", teamId: "root" })).toEqual([]);
+    users.countManagedTeamMembers.mockResolvedValue(0);
+    await expect(service.deleteTeam("root")).rejects.toThrow("2 个下级团队");
+    expect(db.deleteTeam).not.toHaveBeenCalled();
   });
   it("retains analytics range aliases, parallel reads and visible scope", async () => {
     const result = await service.getPlatformAnalytics({ all: "yes" }, leader); expect(result).toMatchObject({ startMs: 0, endMs: Date.now() + 1 }); expect(db.fetchPlatformAnalytics).toHaveBeenCalledWith(0, Date.now() + 1, ["u"]); expect(db.fetchArbOddsAnalytics.mock.calls.map(call => call[3])).toEqual(["OB", "RAY"]);

@@ -5,6 +5,7 @@ const mock = vi.hoisted(() => ({ ob: vi.fn(), ev: vi.fn(), evProfit: vi.fn() }))
 vi.mock("@changmen/db", () => ({
   fetchObSingleOrderAnalytics: mock.ob, fetchValueBetOrderAnalytics: mock.ev,
   fetchValueBetProfitAnalytics: mock.evProfit,
+  fetchTeams: vi.fn(async () => []),
   fetchProfilesAdmin: vi.fn(async () => [{ id: "u1", team_id: "t1" }, { id: "u2", team_id: "t2" }]),
 }));
 const admin = { id: "a", role: "admin", userName: "admin" };

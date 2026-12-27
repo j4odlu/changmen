@@ -113,3 +113,14 @@ it("keeps role validation, admin coercion, team clearing and leaderboard errors"
   await expect(m.setUserLeaderboardExcluded("u", true)).rejects.toThrow("用户不存在");
   const raw = Error("leaderboard"); h.query.mockRejectedValueOnce(raw); await expect(m.fetchLeaderboardUsers()).rejects.toBe(raw);
 });
+it("persists team parent links and clears explicit roots", async () => {
+  const m = await load();
+  expect(await m.upsertTeam("kk", "KK", "kaxi")).toBe(true);
+  expect(h.query.mock.calls[0][0]).toContain("parent_team_id = EXCLUDED.parent_team_id");
+  expect(h.query.mock.calls[0][1]).toEqual(["kk", "KK", "kaxi", 1800000000000]);
+  expect(await m.upsertTeam("kk", "KK", null)).toBe(true);
+  expect(h.query.mock.calls[1][1][2]).toBeNull();
+  h.query.mockRejectedValueOnce(Error("foreign key"));
+  expect(await m.upsertTeam("bad", "Bad", "missing")).toBe(false);
+  expect(console.warn).toHaveBeenCalledWith("[rds] upsertTeam:", "foreign key");
+});

@@ -5,6 +5,7 @@ import { readBrowserSessionCookie } from "./browser_session.js";
 import { validAuthOrigin } from "./web_session_security.js";
 import { authenticateIdentity } from "./identity.ts";
 import { isAdminUser } from "./admin_auth.js";
+import { collectTeamSubtreeIds } from "./team_hierarchy.js";
 import type { RealtimeAuthSocket, RealtimeAuthResult, RealtimeProfile } from "./realtime_auth.js";
 
 interface ReplyGrant { source: string; expiresAt: number; }
@@ -32,7 +33,19 @@ const replies = new Map<string, ReplyGrant>();
 function admin(user: RealtimeProfile): boolean { return isAdminUser(user); }
 async function canOperate(user: RealtimeProfile, targetId: unknown): Promise<boolean> {
   const target = await loadProfileById(targetId);
-  return Boolean(target && (admin(user) || user.role === "leader" && user.teamId && user.teamId === target.teamId));
+  if (!target)
+    return false;
+  if (admin(user))
+    return true;
+  if (user.role !== "leader" || !user.teamId)
+    return false;
+  if (user.teamId === target.teamId)
+    return true;
+  if (typeof user.teamId !== "string" || typeof target.teamId !== "string")
+    return false;
+  const teams = await db.fetchTeams();
+  const descendants = collectTeamSubtreeIds(teams, [user.teamId]);
+  return target.teamId !== user.teamId && descendants.has(target.teamId);
 }
 
 /** Never allow arbitrary channel names or arbitrary publication into user-command rooms. */

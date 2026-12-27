@@ -32,7 +32,6 @@
       "id": "rds-assets",
       "owner": "rds",
       "files": [
-        "server/db/assets/schema-baseline.json",
         "server/db/assets/migrations/001_baseline.sql",
         "server/db/assets/migrations/003_money_logs.sql",
         "server/db/assets/migrations/004_users_is_admin.sql",
@@ -73,11 +72,13 @@
         "server/db/assets/migrations/043_auth_session_audit.sql",
         "server/db/assets/migrations/044_auth_sessions.sql",
         "server/db/assets/migrations/045_pod_ray_execution.sql",
+        "server/db/assets/migrations/046_team_hierarchy.sql",
         "server/db/assets/migrations/20261002_order_observations.sql",
         "server/db/assets/migrations/20261003_order_observation_execution_index.sql",
-        "server/db/assets/migrations/20261015_reconcile_archive_schema.sql"
+        "server/db/assets/migrations/20261015_reconcile_archive_schema.sql",
+        "server/db/assets/schema-baseline.json"
       ],
-      "baselineSha256": "deec29cf04f672b53b4def73f8422d21bdb5feddd2b7b001f122edcfa318e93d",
+      "baselineSha256": "e9aa18fed849bc3a6e9a961212e92a08bfc26ff02d2c19cafa991ab5bf441eec",
       "reason": "Canonical SQL and schema baseline remain pinned after retirement of backend compatibility copies.",
       "exitCondition": "A separately reviewed schema evolution preserves published compatibility; backend copies must not return."
     },

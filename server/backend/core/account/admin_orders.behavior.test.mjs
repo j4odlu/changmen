@@ -3,6 +3,7 @@ const ports = vi.hoisted(() => Object.fromEntries(["page", "all", "profiles", "p
 vi.mock("@changmen/db", async () => ({
   ...await import("@changmen/db/order_link_filter.js"),
   fetchOrdersAdminPage: ports.page, fetchOrdersAdminAll: ports.all, fetchProfilesAdmin: ports.profiles,
+  fetchTeams: async () => [],
   fetchPlayersByIdsIncludingDeleted: ports.players, fetchClientMatches: ports.matches, deleteOrdersByIds: ports.delete,
 }));
 vi.mock("./order_store.js", async () => ({ ...await import("./order/dto.js"), ...await import("./order/date_key.js"), enrichOrdersBelongingToDate: ports.enrich }));

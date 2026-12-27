@@ -217,11 +217,12 @@ export async function handleAdminAction(
       }
     }
     case "Client_AdminTeams": {
-      return ok(await adminService.listTeams());
+      return ok(await adminService.listTeams(ctx.user));
     }
     case "Client_AdminUpsertTeam": {
       try {
-        return ok(await adminService.upsertTeam(body.id as string, body.name as string));
+        const parentTeamId = body.parentTeamId !== undefined ? body.parentTeamId : body.parent_team_id;
+        return ok(await adminService.upsertTeam(body.id as string, body.name as string, parentTeamId));
       }
       catch (err) {
         return fail((err as Error).message || "保存团队失败");

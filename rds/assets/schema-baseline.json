@@ -42,6 +42,7 @@
     "043_auth_session_audit.sql": "a92cf988a22af310b95ee293c4eb396d39452796c5f1cff5bc75ce189177bc99",
     "044_auth_sessions.sql": "3c1ec94ddcdd7e3c3af767cc500665792c10ad2629b918fac85cde548799089a",
     "045_pod_ray_execution.sql": "54245dc8341d510aa4ad3ea0abd3c2b8b5883f6a16daf29a040888dff3d24253",
+    "046_team_hierarchy.sql": "f02cfbe37034cae1c8a73c40587e524c95287d2b03bd16fb8549592339cc4e0e",
     "20261002_order_observations.sql": "b881676624b1beab21562f614b28deb478a0f6d357400dae8cc402f050046b79",
     "20261003_order_observation_execution_index.sql": "7882c4c2acf1e9eac2295dbe5ad97c65549c77d7c617e5c9fe5d9c59a49c8554",
     "20261015_reconcile_archive_schema.sql": "0a84b3b1c870a59885a70ac4ab55121542b6757618b7cf07453209acc231dd1f"
@@ -2551,6 +2552,13 @@
         "identity": "",
         "generated": ""
       },
+      "teams.parent_team_id": {
+        "type": "text",
+        "default": null,
+        "notNull": false,
+        "identity": "",
+        "generated": ""
+      },
       "teams.updated_at": {
         "type": "bigint",
         "default": "((EXTRACT(epoch FROM now()) * (1000)::numeric))::bigint",
@@ -3104,6 +3112,10 @@
       "team_venue_maps.team_venue_maps_venue_venue_team_id_key": {
         "validated": true,
         "definition": "UNIQUE (venue, venue_team_id)"
+      },
+      "teams.teams_parent_team_id_fkey": {
+        "definition": "FOREIGN KEY (parent_team_id) REFERENCES teams(id) ON DELETE RESTRICT",
+        "validated": true
       },
       "teams.teams_pkey": {
         "validated": true,
@@ -3699,6 +3711,11 @@
         "ready": true,
         "valid": true,
         "definition": "CREATE UNIQUE INDEX team_venue_maps_venue_venue_team_id_key ON public.team_venue_maps USING btree (venue, venue_team_id)"
+      },
+      "teams.idx_teams_parent_team_id": {
+        "definition": "CREATE INDEX idx_teams_parent_team_id ON public.teams USING btree (parent_team_id)",
+        "valid": true,
+        "ready": true
       },
       "teams.teams_pkey": {
         "ready": true,

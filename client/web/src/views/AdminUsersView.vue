@@ -24,6 +24,7 @@ import {
 } from "@/composables/adminUserWorkspaceMount";
 import { useUserStore } from "@/stores/userStore";
 import { parseFormBool } from "@/shared/parseFormBool";
+import { availableParentTeams, orderTeamHierarchy, teamDisplayLabel } from "@/shared/teamHierarchy";
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -87,8 +88,15 @@ const roleOptions = [
 
 const teams = ref<TeamRow[]>([]);
 const teamDialog = ref(false);
-const teamForm = reactive({ id: "", name: "" });
+const teamForm = reactive({ id: "", name: "", parentTeamId: "" });
 const teamLoading = ref(false);
+const orderedTeams = computed(() => orderTeamHierarchy(teams.value));
+const teamTableRows = computed(() => orderedTeams.value.map(({ team, depth }) => ({
+  ...team,
+  depth,
+  parentLabel: team.parent_team_id ? teamDisplayLabel(teams.value, team.parent_team_id) : "",
+})));
+const availableParentOptions = computed(() => availableParentTeams(teams.value, teamForm.id));
 
 const filteredUsers = computed(() => {
   const q = keyword.value.trim().toLowerCase();
@@ -123,11 +131,11 @@ const groupedUsers = computed<TeamGroup[]>(() => {
     map.get(key)!.push(u);
   }
   const groups: TeamGroup[] = [];
-  for (const t of teams.value) {
-    const list = map.get(t.id);
+  for (const { team, label } of orderedTeams.value) {
+    const list = map.get(team.id);
     if (list?.length) {
-      groups.push({ teamId: t.id, label: t.name, users: sortUsersByName(list) });
-      map.delete(t.id);
+      groups.push({ teamId: team.id, label, users: sortUsersByName(list) });
+      map.delete(team.id);
     }
   }
   const none = map.get("__none__");
@@ -353,6 +361,8 @@ async function loadTeams() {
 function openTeamDialog(team?: TeamRow) {
   teamForm.id = team?.id || "";
   teamForm.name = team?.name || "";
+  const parentId = team?.parent_team_id || "";
+  teamForm.parentTeamId = parentId && teams.value.some(t => t.id === parentId) ? parentId : "";
   teamDialog.value = true;
 }
 
@@ -364,8 +374,10 @@ async function submitTeam() {
   }
   teamLoading.value = true;
   try {
-    await upsertTeam(teamForm.id.trim() || "", name);
-    ElMessage.success(`团队 ${name} 已保存`);
+    const parentTeamId = String(teamForm.parentTeamId || "").trim() || null;
+    await upsertTeam(teamForm.id.trim() || "", name, parentTeamId);
+    const parentName = parentTeamId ? teamDisplayLabel(teams.value, parentTeamId) : "";
+    ElMessage.success(parentName ? `团队 ${name} 已保存，上级：${parentName}` : `团队 ${name} 已保存`);
     teamDialog.value = false;
     await loadTeams();
   }
@@ -682,7 +694,7 @@ onUnmounted(() => {
         </el-form-item>
         <el-form-item label="团队">
           <el-select v-model="roleForm.teamId" clearable placeholder="无团队" style="width: 100%">
-            <el-option v-for="t in teams" :key="t.id" :label="t.name" :value="t.id" />
+            <el-option v-for="t in teams" :key="t.id" :label="teamDisplayLabel(teams, t.id)" :value="t.id" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -699,18 +711,27 @@ onUnmounted(() => {
       v-model="teamDialog"
       class="admin-dialog"
       title="管理团队"
-      width="480px"
+      width="660px"
       destroy-on-close
     >
-      <el-table :data="teams" size="small" style="margin-bottom: 16px">
-        <el-table-column prop="id" label="团队 ID" width="120" />
-        <el-table-column prop="name" label="团队名称" />
+      <el-table :data="teamTableRows" size="small" style="margin-bottom: 16px">
+        <el-table-column label="团队" min-width="210">
+          <template #default="{ row }">
+            <span :style="{ paddingLeft: `${row.depth * 18}px` }">{{ row.depth ? '└ ' : '' }}{{ row.name }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="上级团队" min-width="120">
+          <template #default="{ row }">
+            {{ row.parentLabel || '—' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="id" label="团队 ID" width="140" />
         <el-table-column label="" width="120" align="right">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="openTeamDialog(row)">
               编辑
             </el-button>
-            <el-popconfirm title="确认删除？成员将自动移出团队" @confirm="removeTeam(row.id)">
+            <el-popconfirm title="确认删除？仅可删除无成员且无下级团队的团队" @confirm="removeTeam(row.id)">
               <template #reference>
                 <el-button link type="danger" size="small">
                   删除
@@ -723,6 +744,22 @@ onUnmounted(() => {
       <el-form :inline="true" @submit.prevent="submitTeam">
         <el-form-item label="名称">
           <el-input v-model="teamForm.name" size="small" style="width: 160px" placeholder="团队名称" />
+        </el-form-item>
+        <el-form-item label="上级团队">
+          <el-select
+            v-model="teamForm.parentTeamId"
+            clearable
+            placeholder="无（顶级团队）"
+            size="small"
+            style="width: 180px"
+          >
+            <el-option
+              v-for="opt in availableParentOptions"
+              :key="opt.team.id"
+              :label="opt.label"
+              :value="opt.team.id"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" size="small" :loading="teamLoading" @click="submitTeam">

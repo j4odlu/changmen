@@ -9,7 +9,9 @@ describe("read-only numbered-schema verification", () => {
     expect(Object.keys(baseline.migrations)).toEqual(RDS_MIGRATIONS);
     for (const name of RDS_MIGRATIONS)
       expect(migrationChecksum(readFileSync(new URL(`../assets/migrations/${name}`, import.meta.url), "utf8"))).toBe(baseline.migrations[name]);
-    expect(Object.keys(baseline.schema.columns)).toHaveLength(373);
+    expect(Object.keys(baseline.schema.columns)).toHaveLength(374);
+    expect(baseline.schema.columns["teams.parent_team_id"]).toEqual({ type: "text", default: null, notNull: false, identity: "", generated: "" });
+    expect(baseline.schema.constraints["teams.teams_parent_team_id_fkey"].definition).toContain("ON DELETE RESTRICT");
     expect(baseline.schema.columns["platform_bets.line_id"].type).toBe("bigint");
     expect(baseline.schema.constraints["players.players_active_requires_owner"]).toBeDefined();
   });

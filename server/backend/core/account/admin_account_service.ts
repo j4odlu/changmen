@@ -10,8 +10,10 @@ interface ParsedConfig { value: unknown; parsed: boolean; parseError?: unknown }
 import * as sb from "@changmen/db";
 import * as adminUsers from "@changmen/db/admin_users.js";
 import { accountProviderKey, resolveAccountMultiply } from "@changmen/shared/account_multiply";
-import { canAccessAdminPanel, isAdminUser } from "../auth/admin_auth.js";
+import { canAccessAdminPanel, getTeamId, isAdminUser, isLeaderUser } from "../auth/admin_auth.js";
 import { filterProfiles, getVisibleUserIds, resolveVisibleUserIds } from "../auth/role_filter.js";
+import { collectTeamSubtreeIds, wouldCreateTeamCycle } from "../auth/team_hierarchy.js";
+import type { TeamHierarchyRow } from "../auth/team_hierarchy.js";
 import { listProfileRows, loadAccountsForUser, loadProfileById } from "../db/store.js";
 import { listUserProfitRank, toDateKey } from "./order_store.js";
 import * as orderStore from "./order_store.js";
@@ -28,6 +30,11 @@ import { sanitizeAccountForAdmin } from "./admin_account_sanitize.js";
 
 export { parseFormBool } from "../shared/parse_form_bool.ts";
 export { sanitizeAccountForAdmin } from "./admin_account_sanitize.js";
+
+/** Only a leader with a team needs the hierarchy to compute their visible users. */
+function callerNeedsTeamScope(caller: PermissionProfile | null | undefined): boolean {
+  return Boolean(caller && isLeaderUser(caller) && getTeamId(caller));
+}
 export {
   listAdminPredictFunMembers,
   getAdminPredictFunFeeConfig,
@@ -289,8 +296,11 @@ export async function getAdminUserConfigDetail(userId: unknown, caller: Permissi
   if (!id)
     throw new Error("用户 ID 无效");
 
-  const allProfiles = await sb.fetchProfilesAdmin() as AdminProfile[];
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const [allProfiles, allTeams] = await Promise.all([
+    sb.fetchProfilesAdmin() as Promise<AdminProfile[]>,
+    callerNeedsTeamScope(caller) ? sb.fetchTeams() as Promise<TeamHierarchyRow[]> : Promise.resolve([] as TeamHierarchyRow[]),
+  ]);
+  const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
   if (visibleIds && !visibleIds.has(id))
     throw new Error("无权查看该用户");
 
@@ -350,12 +360,13 @@ export async function getAdminUserConfigDetail(userId: unknown, caller: Permissi
 }
 
 export async function getAdminDashboard(dateKey: unknown = toDateKey(Date.now()), caller: PermissionProfile | null = null): Promise<unknown> {
-  const [allProfiles, rank, orderStats] = await Promise.all([
+  const [allProfiles, allTeams, rank, orderStats] = await Promise.all([
     sb.fetchProfilesAdmin() as Promise<AdminProfile[]>,
+    callerNeedsTeamScope(caller) ? sb.fetchTeams() as Promise<TeamHierarchyRow[]> : Promise.resolve([] as TeamHierarchyRow[]),
     listUserProfitRank(dateKey, { includeExcluded: true }),
     sb.fetchOrdersAdminStats(dateKey),
   ]);
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
   const profiles = filterProfiles(allProfiles, visibleIds);
   const profitByUser = new Map(
     (Array.isArray(rank) ? rank : []).map(r => [String(r.UserName).toLowerCase(), r]),
@@ -402,11 +413,12 @@ export async function getAdminDashboard(dateKey: unknown = toDateKey(Date.now())
 }
 
 export async function listAdminUsers(dateKey: unknown = toDateKey(Date.now()), caller: PermissionProfile | null = null): Promise<unknown[]> {
-  const [allProfiles, rank] = await Promise.all([
+  const [allProfiles, allTeams, rank] = await Promise.all([
     sb.fetchProfilesAdmin() as Promise<AdminProfile[]>,
+    callerNeedsTeamScope(caller) ? sb.fetchTeams() as Promise<TeamHierarchyRow[]> : Promise.resolve([] as TeamHierarchyRow[]),
     listUserProfitRank(dateKey, { includeExcluded: true }),
   ]);
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
   const profiles = filterProfiles(allProfiles, visibleIds);
   // 与 listAdminAccounts / Client_GetData(ACCOUNT) 一致：从 players 回源，避免运维改 owner 后内存缓存缺行
   await Promise.all((profiles || []).map(p => loadAccountsForUser(String(p.id))));
@@ -584,8 +596,11 @@ export async function getAdminUserTradeAccounts(userId: unknown, provider: unkno
 
 /** 管理端子账号列表（按可见用户从 RDS 回源；含软删账号） */
 export async function listAdminAccounts(caller: PermissionProfile | null = null): Promise<unknown[]> {
-  const allProfiles = await sb.fetchProfilesAdmin() as AdminProfile[];
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const [allProfiles, allTeams] = await Promise.all([
+    sb.fetchProfilesAdmin() as Promise<AdminProfile[]>,
+    callerNeedsTeamScope(caller) ? sb.fetchTeams() as Promise<TeamHierarchyRow[]> : Promise.resolve([] as TeamHierarchyRow[]),
+  ]);
+  const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
   const profiles = filterProfiles(allProfiles, visibleIds);
   const out: AdminAccountListRow[] = [];
   await Promise.all((profiles || []).map(async (p) => {
@@ -836,21 +851,43 @@ export async function setAdminUserRole(userId: unknown, role: unknown, teamId?: 
   return { id, userName: name, role, teamId: tid || null, isAdmin: role === "admin" ? 1 : 0 };
 }
 
-/** 管理端：团队列表 */
-export async function listTeams(): Promise<unknown> {
-  return sb.fetchTeams();
+/** 管理端：团队列表；团队长只拿到本团队及下级团队。 */
+export async function listTeams(caller?: PermissionProfile | null): Promise<unknown> {
+  const teams = await sb.fetchTeams();
+  if (!caller || isAdminUser(caller))
+    return teams;
+  const teamId = getTeamId(caller);
+  if (!teamId || !isLeaderUser(caller))
+    return [];
+  const visible = collectTeamSubtreeIds(teams as TeamHierarchyRow[], [String(teamId)]);
+  return (teams as TeamHierarchyRow[]).filter(team => visible.has(String(team.id ?? "")));
 }
 
-/** 管理端：创建或更新团队（id 为空时自动生成） */
-export async function upsertTeam(id: unknown, name: unknown): Promise<unknown> {
+/** 管理端：创建或更新团队（id 为空时自动生成）；parentTeamId 省略时保留原上级。 */
+export async function upsertTeam(id: unknown, name: unknown, parentTeamId?: unknown): Promise<unknown> {
   const tname = String(name || "").trim();
   if (!tname)
     throw new Error("团队名称必填");
   const tid = String(id || "").trim() || `t${Date.now().toString(36)}`;
-  const ok = await sb.upsertTeam(tid, tname);
+  const teams = await sb.fetchTeams() as TeamHierarchyRow[];
+  const existing = teams.find(team => String(team.id ?? "") === tid);
+  let parentId: string | null;
+  if (parentTeamId === undefined)
+    parentId = existing ? (String(existing.parent_team_id ?? "").trim() || null) : null;
+  else
+    parentId = String(parentTeamId ?? "").trim() || null;
+  if (parentId) {
+    if (parentId === tid)
+      throw new Error("上级团队不能是当前团队");
+    if (!teams.some(team => String(team.id ?? "") === parentId))
+      throw new Error(`上级团队「${parentId}」不存在，请先创建`);
+    if (wouldCreateTeamCycle(teams, tid, parentId))
+      throw new Error("不能把当前团队的下级设为上级团队");
+  }
+  const ok = await sb.upsertTeam(tid, tname, parentId);
   if (!ok)
     throw new Error("保存团队失败");
-  return { id: tid, name: tname };
+  return { id: tid, name: tname, parent_team_id: parentId };
 }
 
 /** 管理端：删除团队 */
@@ -861,6 +898,10 @@ export async function deleteTeam(id: unknown): Promise<unknown> {
   const members = await adminUserData(() => adminUsers.countManagedTeamMembers(tid));
   if ((members as number) > 0)
     throw new Error(`团队内还有 ${members} 个成员，请先移除`);
+  const teams = await sb.fetchTeams() as TeamHierarchyRow[];
+  const children = teams.filter(team => String(team.parent_team_id ?? "").trim() === tid);
+  if (children.length > 0)
+    throw new Error(`团队下还有 ${children.length} 个下级团队，请先移除`);
   const ok = await sb.deleteTeam(tid);
   if (!ok)
     throw new Error("删除团队失败或不存在");
@@ -903,8 +944,11 @@ function resolveAnalyticsRange(body: RawRecord = {}): { startMs: number; endMs: 
 async function resolveAnalyticsUserIds(caller: PermissionProfile | null | undefined): Promise<string[] | undefined> {
   if (!caller || isAdminUser(caller))
     return undefined;
-  const allProfiles = await sb.fetchProfilesAdmin() as AdminProfile[];
-  const visibleIds = resolveVisibleUserIds(caller, allProfiles);
+  const [allProfiles, allTeams] = await Promise.all([
+    sb.fetchProfilesAdmin() as Promise<AdminProfile[]>,
+    callerNeedsTeamScope(caller) ? sb.fetchTeams() as Promise<TeamHierarchyRow[]> : Promise.resolve([] as TeamHierarchyRow[]),
+  ]);
+  const visibleIds = resolveVisibleUserIds(caller, allProfiles, allTeams);
   return visibleIds ? [...visibleIds] : undefined;
 }
 

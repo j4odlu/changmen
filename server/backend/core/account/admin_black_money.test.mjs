@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkActionAuth } from "../auth/action_permissions.js";
 import { listAdminBlackMoney } from "./admin_black_money.js";
 
-const ports = vi.hoisted(() => ({ query: vi.fn(), profiles: vi.fn() }));
-vi.mock("@changmen/db", () => ({ fetchAdminBlackMoney: ports.query, fetchProfilesAdmin: ports.profiles }));
+const ports = vi.hoisted(() => ({ query: vi.fn(), profiles: vi.fn(), teams: vi.fn() }));
+vi.mock("@changmen/db", () => ({ fetchAdminBlackMoney: ports.query, fetchProfilesAdmin: ports.profiles, fetchTeams: ports.teams }));
 const admin = { id: "admin", role: "admin" };
 const leader = { id: "leader", role: "leader", teamId: "a" };
 beforeEach(() => {
   vi.clearAllMocks();
   ports.profiles.mockResolvedValue([{ id: "member", team_id: "a" }, { id: "other", team_id: "b" }]);
+  ports.teams.mockResolvedValue([]);
   ports.query.mockResolvedValue({ list: [], totals: [], total: 0 });
 });
 describe("黑钱查询权限与筛选", () => {

@@ -5,7 +5,7 @@ import { readBrowserSessionCookie } from "./browser_session.js";
 import { validAuthOrigin } from "./web_session_security.js";
 import { authenticateIdentity } from "./identity.ts";
 import { isAdminUser } from "./admin_auth.js";
-import { collectTeamSubtreeIds } from "./team_hierarchy.js";
+import { collectTeamSubtreeIds } from "./team_hierarchy.ts";
 import type { RealtimeAuthSocket, RealtimeAuthResult, RealtimeProfile } from "./realtime_auth.js";
 
 interface ReplyGrant { source: string; expiresAt: number; }

@@ -1,7 +1,7 @@
 import * as sb from "@changmen/db";
 import { getTeamId, isAdminUser, isLeaderUser } from "./admin_auth.js";
-import { collectTeamSubtreeIds } from "./team_hierarchy.js";
-import type { TeamHierarchyRow } from "./team_hierarchy.js";
+import { collectTeamSubtreeIds } from "./team_hierarchy.ts";
+import type { TeamHierarchyRow } from "./team_hierarchy.ts";
 import type { ScopeProfile, VisibleUserIds, MonthReportQuery, AdminMonthReportScope } from "./role_filter.js";
 
 /** 管理端报表/筛选：无 team_id 的用户 */

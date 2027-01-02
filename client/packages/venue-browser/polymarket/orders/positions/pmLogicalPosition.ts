@@ -30,7 +30,7 @@ export interface OrderRowLike {
   PmSide?: "buy" | "sell";
   PmBuyOrderId?: string;
   /** 市场赛果（持有到期）：Win/Lose */
-  PmMatchResult?: "Win" | "Lose" | "win" | "lose" | "EqualSplit" | "equal_split";
+  PmMatchResult?: "Win" | "Lose" | "win" | "lose" | "Split" | "EqualSplit" | "equal_split" | "split";
   PmSettlement?: import("@changmen/shared/pm_settlement").PolymarketOrderSettlement;
 }
 
@@ -138,7 +138,7 @@ export function venueOrderFromOrderRow(row: OrderRowLike): VenueOrder {
     pmMatchResult: (() => {
       const m = String(row.PmMatchResult ?? "").trim().toLowerCase();
       if (m === "equalsplit") return "equal_split";
-      return m === "win" || m === "lose" || m === "equal_split" ? m : undefined;
+      return m === "win" || m === "lose" || m === "equal_split" || m === "split" ? m : undefined;
     })(),
   };
 }

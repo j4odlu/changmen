@@ -140,7 +140,7 @@ export function rowToOrder(r: OrderReadRow): OrderProjection {
     PmBuyOrderId: raw.pmBuyOrderId ? String(raw.pmBuyOrderId) : undefined,
     PmMatchResult: (() => {
       const m = normalizePmMatchResult(raw.pmMatchResult);
-      return m === "win" ? "Win" : m === "lose" ? "Lose" : m === "equal_split" ? "EqualSplit" : undefined;
+      return m === "win" ? "Win" : m === "lose" ? "Lose" : m === "split" ? "Split" : m === "equal_split" ? "EqualSplit" : undefined;
     })(),
     ...(raw.pmSettlement ? { PmSettlement: raw.pmSettlement } : {}),
     /** [changmen 扩展] PredictFun 1:1 买卖 */

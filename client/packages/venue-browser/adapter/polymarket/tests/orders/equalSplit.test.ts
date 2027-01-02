@@ -57,6 +57,16 @@ test("fee refresh recomputes a split payout, including a formerly flat order",as
   const next=await enrichPolymarketBuyVenueOrderWithFee({...base,orderId:"order"},{txHashesByOrderId:new Map([["order",[tx]]]),activityRows:[{type:"TRADE",side:"BUY",conditionId:condition,asset:"101",size:100,price:.5,usdcSize:50.1,timestamp:1,transactionHash:tx}]});
   expect(next).toMatchObject({money:-.1,status:"lose",reward:50,pmMatchResult:"equal_split"});
 });
+test("fee refresh keeps the bound nonuniform payout", async () => {
+  const tx = "0x" + "b".repeat(64);
+  const base = {...order("v1", 35), status:"return", pmSellState:"settled", pmMatchResult:"split",
+    pmSettlement:{conditionId:condition,assetId:"101",source:"resolution" as const,price:0.35},reward:35};
+  const next = await enrichPolymarketBuyVenueOrderWithFee(base, {
+    txHashesByOrderId:new Map([[base.orderId,[tx]]]),
+    activityRows:[{type:"TRADE",side:"BUY",conditionId:condition,asset:"101",size:100,price:.35,usdcSize:35.1,timestamp:1,transactionHash:tx}],
+  });
+  expect(next).toMatchObject({money:-.1,status:"lose",reward:35,pmMatchResult:"split"});
+});
 test("official fractional fill precision is kept until the payout is rounded",()=>{
   const base={...order("v1",28.5694),pmShares:62.795455};
   expect(applyPolymarketSettlement(base,{asset_id:base.pmTokenId,market:condition,size:"62.795455"},market("v1")))
@@ -74,4 +84,38 @@ test.each(["v1","v2"] as const)("%s current order reads and binds official final
   const bundle=await fetchPolymarketVenueOrdersBundle({accountId:1,provider:"Polymarket",token:"{}"} as never);
   expect(bundle.orders[0]).toMatchObject({status:"win",money:10,reward:50,pmMatchResult:"equal_split",pmSellState:"settled"});
   expect(vi.mocked(polymarketPluginGet).mock.calls.some(([url])=>String(url).includes("data-api.polymarket.com/v2/resolutions?condition="+condition))).toBe(true);
+});
+
+test.each([["201",350000,35,-5],["202",540000,46,6]] as const)("V2 final payout for %s survives both sync paths", (id,first,reward,money) => {
+  const m = market("v2");
+  m.finalResolution = {condition_id:condition,status:"resolved",payouts:[first,1000000-first]};
+  const base = {...order("v2"),pmTokenId:id};
+  const trade = {taker_order_id:base.orderId,asset_id:id,market:condition,size:"100",price:"0.4",side:"BUY"};
+  const fresh = mapPolymarketTradeToVenueOrder(trade,m)!;
+  const expected = {money,reward,pmMatchResult:"split",pmSellState:"settled",pmSettlement:{assetId:id,price:reward/100,source:"resolution"}};
+  expect(fresh).toMatchObject(expected);
+  for (const trades of [[],[fresh]]) {
+    const [next] = mergePolymarketClobWithStoredOrders(trades,[{...base,betMoney:40*6.65}],1,new Map([[condition,m]]));
+    expect(next).toMatchObject(expected);
+  }
+  const partial = {...base,pmAttributedSellShares:40,pmRealizedPnlUsdc:-4,pmStakeUsdc:24,pmSellState:"partial" as const};
+  const settled = applyPolymarketSettlement(partial,trade,m);
+  expect(settled).toMatchObject({money:id==="201"?-7:-0.4,pmSellState:"settled",status:"lose"});
+  expect(applyPolymarketSettlement(settled,trade,m)).toEqual(settled);
+  expect(applyPolymarketSettlement({...partial,pmSellState:"closed",pmAttributedSellShares:100,money:17},trade,m)).toMatchObject({money:17,pmSellState:"closed"});
+});
+
+test.each([0.99,0.9995,1])("price %s stays tradable until the final split, then cannot overwrite it", price => {
+  const base = order("v2");
+  const trade = {asset_id:"201",market:condition,size:"100"};
+  const early = {...market("v2"),closed:false,finalResolution:undefined,outcomePrices:JSON.stringify([price,1-price])};
+  const paper = applyPolymarketSettlement(base,trade,early);
+  expect(paper).toMatchObject({pmSellState:"open",status:"win",money:60});
+  expect(paper.pmSettlement).toBeUndefined();
+  const other = applyPolymarketSettlement({...base,pmTokenId:"202"},{...trade,asset_id:"202"},early);
+  expect(other).toMatchObject({pmSellState:"open",status:"lose",money:-40});
+  const final = {...early,closed:true,finalResolution:{condition_id:condition,status:"resolved",payouts:[350000,650000]}};
+  const settled = applyPolymarketSettlement(paper,trade,final);
+  expect(settled).toMatchObject({pmMatchResult:"split",pmSellState:"settled",money:-5,status:"lose"});
+  expect(applyPolymarketSettlement(settled,trade,early)).toEqual(settled);
 });

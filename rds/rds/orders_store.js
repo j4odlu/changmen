@@ -730,6 +730,12 @@ export async function fetchOrdersByPlayerStrict(playerId, userId, opts = undefin
                  AND raw->'pmSettlement'->>'source' IN ('resolution', 'clob')
                  AND ((raw->'pmSettlement'->'price' = '0'::jsonb AND raw->>'pmMatchResult' = 'lose')
                    OR (raw->'pmSettlement'->'price' = '0.5'::jsonb AND raw->>'pmMatchResult' = 'equal_split')
+                   OR (raw->>'pmMatchResult' = 'split' AND raw->'pmSettlement'->>'source' = 'resolution'
+                     AND CASE WHEN jsonb_typeof(raw->'pmSettlement'->'price') = 'number' THEN
+                       (raw->'pmSettlement'->>'price')::numeric > 0 AND (raw->'pmSettlement'->>'price')::numeric < 1
+                       AND (raw->'pmSettlement'->>'price')::numeric <> 0.5
+                       AND round((raw->'pmSettlement'->>'price')::numeric, 6) = (raw->'pmSettlement'->>'price')::numeric
+                     ELSE FALSE END)
                    OR (raw->'pmSettlement'->'price' = '1'::jsonb AND raw->>'pmMatchResult' = 'win')), FALSE))
                AND lower(coalesce(status, '')) NOT IN ('reject', 'pending')
                AND (
@@ -1753,9 +1759,9 @@ async function fetchSingleBetProfitAnalytics(startMs, endMs, userIds, mode) {
        AND NOT ${sqlIsPredictionSell("")}
        AND link < 0 AND ABS(link) >= $4${obSingle ? " AND ABS(link) < $5 AND provider = 'OB'" : ""}${uf}`;
   const pending = sqlAnalyticsPending("");
-  // PM 的 50/50 最终派彩可能恰好零盈亏，Return 此时不是取消退款。
+  // PM 的比例派彩可能恰好零盈亏，Return 此时不是取消退款。
   const neutralSettlement = `(status = 'Return' AND provider = 'Polymarket'
-    AND LOWER(COALESCE(raw->>'pmMatchResult', '')) = 'equal_split')`;
+    AND LOWER(COALESCE(raw->>'pmMatchResult', '')) IN ('equal_split', 'split'))`;
   const settled = `(status IN ('Win', 'Lose') OR (status = 'None' AND ${sqlPredictionBuyClosed("")}) OR ${neutralSettlement})`;
   const aggSelect = `
       COUNT(*)::int AS total_orders,
@@ -1952,7 +1958,7 @@ export async function fetchPolymarketOrderAnalytics(startMs, endMs, userIds) {
           ) AS fill_price,
           LOWER(COALESCE(pm.raw->>'pmSellState', '')) AS sell_state,
           CASE
-            WHEN LOWER(COALESCE(pm.raw->>'pmMatchResult', '')) = 'equal_split' THEN NULL
+            WHEN LOWER(COALESCE(pm.raw->>'pmMatchResult', '')) IN ('equal_split', 'split') THEN NULL
             WHEN LOWER(COALESCE(pm.raw->>'pmMatchResult', '')) IN ('win', 'lose')
               THEN LOWER(pm.raw->>'pmMatchResult')
             WHEN LOWER(pm.status) IN ('win', 'lose')

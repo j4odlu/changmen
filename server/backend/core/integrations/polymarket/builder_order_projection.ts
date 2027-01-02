@@ -80,7 +80,7 @@ export interface BuilderDashboardOrder {
   pmLastSellOrderId: string;
   pmSellProceeds: number;
   positionEvents: { sells: BuilderOrderSellEvent[] } | undefined;
-  pmMatchResult: "" | "win" | "lose" | "equal_split";
+  pmMatchResult: "" | "win" | "lose" | "equal_split" | "split";
   matchTitle: string;
   betTitle: string;
   item: string;
@@ -184,7 +184,7 @@ export function mapChangmenOrder(row: BuilderDashboardOrderRow): BuilderDashboar
     })(),
     pmMatchResult: (() => {
       const m = String(raw.pmMatchResult || "").trim().toLowerCase();
-      return m === "win" || m === "lose" || m === "equal_split" ? m : "";
+      return m === "win" || m === "lose" || m === "equal_split" || m === "split" ? m : "";
     })(),
     matchTitle,
     betTitle,

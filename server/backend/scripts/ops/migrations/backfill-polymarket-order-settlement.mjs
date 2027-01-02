@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { polymarketFinalPayout } from "@changmen/shared/pm_settlement";
 import { financialOrdersRelation } from "@changmen/db";
 /**
  * 补结算 RDS 中 Polymarket + None 的老订单（超出客户端 30 天 sync 窗口）
@@ -178,7 +179,7 @@ function soldOutBlocksGammaSettlement(raw) {
 function computeSettlementForRow(row, trade, market) {
   const raw = rawFromRow(row);
   // A trade's nominal full-size cost cannot replace this order's fees or remaining position.
-  if (resolvePolymarketSettlement(market)?.kind === "equal_split") {
+  if (["equal_split", "split"].includes(resolvePolymarketSettlement(market)?.kind)) {
     const cost = Number(raw.pmStakeUsdc);
     return raw.pmTokenId && Number.isFinite(cost) && cost > 0
       ? computePolymarketSettlementFromOrderRaw(raw, market, cost)
@@ -333,8 +334,11 @@ async function settlePlayerOrders(playerId, orders, account, { maxPages, dryRun 
         ...(isUnsettled && computed.status !== "none"
           ? {
             // 与客户端一致：仅官方 winner 写 settled（隐藏卖出）；price≥0.99 保持可卖
-            pmSellState: computed.kind === "official" || computed.kind === "equal_split" ? "settled" : (raw.pmSellState || "open"),
-            ...(computed.pmMatchResult === "equal_split" ? { pmMatchResult: "equal_split" } : {}),
+            pmSellState: computed.kind === "official" || computed.pmMatchResult ? "settled" : (raw.pmSellState || "open"),
+            ...(computed.pmMatchResult ? {
+              pmMatchResult: computed.pmMatchResult,
+              pmSettlement: polymarketFinalPayout(market, raw.pmTokenId),
+            } : {}),
             status: computed.status,
           }
           : {}),

@@ -33,6 +33,8 @@ await withTemporaryPostgres(async ({ port }) => {
     const fixtures = [
       ["old-fok",1,"Lose",base], ["old-gtc",1,"Lose",{...base,pmGtcExecutionId:"local-gtc",pmGtcResultRevision:6,
         pmShares:18.66,pmStakeUsdc:10.6795,pmGtcBuyShares:18.66,pmGtcBuyCost:10.6795,pmAttributedSellShares:0}],
+      ["verified-split",1,"Win",{...base,pmMatchResult:"split",pmSettlement:{...receipt(0.46),source:"resolution"}}],
+      ["invalid-split",1,"Win",{...base,pmMatchResult:"split",pmSettlement:receipt(0.46)}],
       ["verified-win",1,"Win",{...base,pmSettlement:receipt(1)}],
       ["verified-lose",1,"Lose",{...base,pmMatchResult:"lose",pmSettlement:receipt(0)}],
       ["wrong-asset",1,"Win",{...base,pmSettlement:{...receipt(1),assetId:"other"}}],
@@ -49,7 +51,7 @@ await withTemporaryPostgres(async ({ port }) => {
       [owner,id,id === "old-gtc" ? legacyGtcStakeCny : fokStakeCny,id === "old-gtc" ? 53.4693 : -fokStakeCny,status,at,raw]);
     }
     const loaded = await db.fetchOrdersByPlayerStrict(292, owner, { sinceCreateAt:10000 });
-    assert.deepEqual(loaded.map(r=>r.order_id).sort(),["old-fok","old-gtc","wrong-asset","wrong-price","open","recent","flat-unverified"].sort());
+    assert.deepEqual(loaded.map(r=>r.order_id).sort(),["invalid-split","old-fok","old-gtc","wrong-asset","wrong-price","open","recent","flat-unverified"].sort());
     checks.push("old settled rows without valid bound evidence remain eligible beyond the recent trade window");
     for (const id of ["old-fok","old-gtc"]) {
       const original = loaded.find(r=>r.order_id===id);

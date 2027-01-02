@@ -57,3 +57,46 @@ test.each([[40,0,0,66.5,"win"],[60,0,0,-66.5,"lose"],[50,0,0,0,"return"],[40,40,
     const repeated=gtcOrderLedger({status,bet_money:cost*6.65,money,raw:ledger.raw});
     expect(repeated).toEqual(ledger);
   });
+
+test("fractional settlement survives a stale write, DTO conversion and GTC reconciliation", () => {
+  const pmSettlement = {...receipt(0.46),source:"resolution"};
+  const incoming = {...raw,pmMatchResult:"split",pmSettlement,pmTokenId:"102",pmConditionId:condition,
+    pmSellState:"settled",money:39.9,status:"win",betMoney:266};
+  const saved = mergeOrderLogicalSave({status:"Lose",money:-266,bet_money:266},raw,incoming,"changmen");
+  const late = mergeOrderLogicalSave({status:"Win",money:39.9,bet_money:266},saved.raw,raw,"changmen");
+  expect(late).toMatchObject({money:39.9,raw:{pmMatchResult:"split",pmSettlement,pmSellState:"settled"}});
+  expect(rowToOrder({provider:"Polymarket",raw:late.raw})).toMatchObject({PmMatchResult:"Split",PmSettlement:pmSettlement});
+  const ledger = gtcOrderLedger({bet_money:266,raw:{...incoming,pmGtcExecutionId:"gtc",pmGtcBuyShares:100,
+    pmGtcBuyCost:40,pmAttributedSellShares:40,pmSellProceeds:12}});
+  expect(ledger).toMatchObject({money:-2.66,status:"lose",raw:{pmMatchResult:"split",pmSettlement,pmSellState:"settled"}});
+});
+
+test("fractional receipt replaces stale paper money and rejects an unrelated asset", () => {
+  const open = {...raw,pmConditionId:condition,pmTokenId:"102",betMoney:266,money:399,status:"win",pmMatchResult:"win"};
+  const before = {bet_money:266,money:399,status:"Win"};
+  const pmSettlement = {...receipt(0.35),source:"resolution"};
+  const incoming = {...open,pmSettlement,pmMatchResult:"split",pmSellState:"settled"};
+  const saved = mergeOrderLogicalSave(before,open,incoming,"changmen");
+  expect(saved).toMatchObject({money:-33.25,raw:{money:-33.25,reward:232.75,status:"lose",pmMatchResult:"split"}});
+  for (const bad of [{...incoming,pmSettlement:{...pmSettlement,assetId:"101"}},
+    {...incoming,pmTokenId:"101",pmSettlement:{...pmSettlement,assetId:"101"}},
+    {...incoming,pmSettlement:{...pmSettlement,source:"clob"}}]) {
+    expect(mergeOrderLogicalSave(before,open,bad,"changmen")).toMatchObject({money:399,raw:open});
+  }
+  const late = mergeOrderLogicalSave({bet_money:266,money:-33.25,status:"Lose"},saved.raw,open,"changmen");
+  expect(late).toMatchObject({money:-33.25,raw:{pmSettlement,pmMatchResult:"split",pmSellState:"settled"}});
+});
+
+test("fractional settlement counts realized sale P&L once, keeps closed proceeds", () => {
+  const partial = {...raw,pmTokenId:"102",pmConditionId:condition,betMoney:266,pmSellState:"partial",
+    pmAttributedSellShares:40,pmStakeUsdc:24,pmRealizedPnlUsdc:-4};
+  const final = {...partial,pmMatchResult:"split",pmSettlement:{...receipt(0.46),source:"resolution"},pmSellState:"settled"};
+  const saved = mergeOrderLogicalSave({bet_money:266,money:100,status:"Win"},partial,final,"changmen");
+  expect(saved).toMatchObject({money:-2.66,raw:{status:"lose",pmSellState:"settled",pmMatchResult:"split"}});
+  const stale = {...final,pmAttributedSellShares:0,pmStakeUsdc:40,pmRealizedPnlUsdc:0};
+  expect(mergeOrderLogicalSave({bet_money:266,money:100,status:"Win"},partial,stale,"changmen"))
+    .toMatchObject({money:100,raw:partial});
+  const closed = {...partial,pmSellState:"closed",pmAttributedSellShares:100,pmStakeUsdc:0};
+  expect(mergeOrderLogicalSave({bet_money:266,money:17,status:"None"},closed,final,"changmen"))
+    .toMatchObject({money:17,raw:{money:17,pmSellState:"closed"}});
+});

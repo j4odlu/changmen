@@ -9,7 +9,7 @@ import type { PolymarketSettlementSaveResult } from "./polymarket_order_settleme
 import { Currency, getExchange } from "@changmen/shared/currency";
 import { normalizePmMatchResult, parseNum } from "./order_values.js";
 import { isPmPendingOrder, validatePmSubmission } from "@changmen/shared/pm_submission";
-import { polymarketIsEqualSplitOrder } from "@changmen/shared/pm_settlement";
+import { polymarketSplitOrderPrice } from "@changmen/shared/pm_settlement";
 import { mergePolymarketSettlementForSave } from "./polymarket_order_settlement.js";
 
 /** pmShares = 官方 fill，取 RDS/CLOB/入参 最大值，避免 0 覆盖有效值 */
@@ -192,7 +192,7 @@ export function mergePolymarketProviderSave(prevRow: PolymarketPreviousSaveRow |
     let nextState = advanceState || advanceAttr
       ? (incomingState ?? prevRaw.pmSellState)
       : (prevRaw.pmSellState ?? merged.pmSellState);
-    if (String(nextState).toLowerCase() === "settled" && (prevState === "closed" || (prevState === "partial" && !polymarketIsEqualSplitOrder(o))))
+    if (String(nextState).toLowerCase() === "settled" && (prevState === "closed" || (prevState === "partial" && polymarketSplitOrderPrice(o) === undefined)))
       nextState = prevState;
     const incomingMoney = parseNum(o.money ?? o.Money, 0);
     const prevMoney = parseNum(prevRaw.money ?? prevRow?.money, 0);

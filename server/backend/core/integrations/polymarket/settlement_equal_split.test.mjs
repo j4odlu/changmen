@@ -25,3 +25,14 @@ for(const version of ["v1","v2"]){
     }finally{vi.unstubAllGlobals();}
   });
 }
+
+test("nonuniform payouts use the held side and remaining cost", () => {
+  const market = {version:"v2",conditionId:condition,positionIds:["201","202"],outcomePrices:[1,0],
+    finalResolution:{condition_id:condition,status:"resolved",payouts:[540000,460000]}};
+  const raw = {pmTokenId:"202",pmConditionId:condition,pmShares:100};
+  expect(computePolymarketSettlementFromOrderRaw(raw,market,46)).toMatchObject({money:0,reward:46,status:"return",pmMatchResult:"split"});
+  expect(computePolymarketSettlementFromOrderRaw({...raw,pmAttributedSellShares:40,pmRealizedPnlUsdc:-4},market,24))
+    .toMatchObject({money:-0.4,reward:27.6,status:"lose"});
+  expect(computePolymarketSettlement({asset_id:"201",market:condition,size:"100"},market,40))
+    .toMatchObject({money:14,reward:54,status:"win",kind:"split"});
+});

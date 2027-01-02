@@ -63,10 +63,10 @@ export interface PolymarketVenueOrderExtras {
   /** 卖单对应买单 orderId */
   pmBuyOrderId?: string;
   /**
-   * [changmen 扩展] 官方市场赛果：win/lose/equal_split（最终 50/50）。
+   * [changmen 扩展] 官方市场赛果：win/lose/equal_split（最终 50/50）/split（非等额兑付）。
    * 与 status/money 脱钩——中途卖光仍可写入，供策略分析，不影响卖出盈亏统计。
    */
-  pmMatchResult?: "win" | "lose" | "equal_split";
+  pmMatchResult?: "win" | "lose" | "equal_split" | "split";
   /** 已核验的官方最终兑付；旧 sellState/status 本身不能证明已核验。 */
   pmSettlement?: import("@changmen/shared/pm_settlement").PolymarketOrderSettlement;
   /**

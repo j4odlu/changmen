@@ -1,6 +1,6 @@
 import { polymarketMarketAssetIds, polymarketGammaMarketAssetIds, polymarketMarketHasAsset, polymarketMarketAssetForOutcome, polymarketOfficialWinner, mergePolymarketClobMarket, polymarketConditionsAgree } from "@changmen/shared/pm_market_assets";
 import { polymarketDecimalAmount } from "@changmen/shared/pm_amounts";
-import { polymarketEqualSplitResolved, polymarketNeedsFinalResolution, polymarketWithFinalResolution, polymarketEqualSplitAmounts } from "@changmen/shared/pm_settlement";
+import { polymarketSplitKind, polymarketSplitAmounts, polymarketFinalPayout } from "@changmen/shared/pm_settlement";
 import type { PolymarketAssetMarket } from "@changmen/shared/pm_market_assets";
 import type { PolymarketSettlementMarket } from "@changmen/shared/pm_settlement";
 
@@ -27,15 +27,15 @@ export type PolymarketSettlementResolution = {
   kind: "official" | "price";
 } | {
   winningAssetId: null;
-  kind: "equal_split";
+  kind: "equal_split" | "split";
 };
 
 export interface PolymarketSettlementComputation {
   status: "none" | "win" | "lose" | "return";
   money: number;
   reward: number;
-  kind?: "official" | "price" | "equal_split";
-  pmMatchResult?: "equal_split";
+  kind?: "official" | "price" | "equal_split" | "split";
+  pmMatchResult?: "equal_split" | "split";
 }
 
 const WINNER_PRICE_MIN = 0.99;
@@ -91,8 +91,8 @@ export function findPolymarketWinnerIndex(prices: readonly number[]): number {
 export function resolvePolymarketSettlement(market?: PolymarketSettlementMarket | null): PolymarketSettlementResolution | null {
   if (!market)
     return null;
-  if (polymarketEqualSplitResolved(market))
-    return { winningAssetId: null, kind: "equal_split" };
+  const split = polymarketSplitKind(market);
+  if (split) return { winningAssetId: null, kind: split };
   const { assetId: official, ambiguous } = polymarketOfficialWinner(market);
   if (ambiguous) return null;
   if (official)
@@ -137,8 +137,8 @@ export function computePolymarketSettlement(trade: PolymarketSettlementTrade | n
   if (shares <= 0 || !Number.isFinite(stake) || stake <= 0)
     return null;
 
-  if (resolved.kind === "equal_split")
-    return { ...polymarketEqualSplitAmounts(shares, stake)!, pmMatchResult: "equal_split", kind: resolved.kind };
+  if (resolved.kind === "equal_split" || resolved.kind === "split")
+    return { ...polymarketSplitAmounts(polymarketFinalPayout(market, heldAssetId)!.price, shares, stake)!, pmMatchResult: resolved.kind, kind: resolved.kind };
 
   if (heldAssetId === resolved.winningAssetId) {
     const reward = Math.round(shares * 10000) / 10000;
@@ -164,13 +164,13 @@ export function computePolymarketSettlementFromOrderRaw(raw: PolymarketSettlemen
   if (shares <= 0 || !Number.isFinite(stake) || stake <= 0)
     return null;
 
-  if (resolved.kind === "equal_split") {
+  if (resolved.kind === "equal_split" || resolved.kind === "split") {
     const attributed = Number(raw!.pmAttributedSellShares ?? 0);
     if (!Number.isFinite(attributed) || attributed < 0 || attributed > shares || raw!.pmSellState === "closed"
       || (attributed > 0 && shares - attributed <= 0.01)) return null;
     if (attributed > 0 && !Number.isFinite(raw!.pmRealizedPnlUsdc)) return null;
-    const amounts = polymarketEqualSplitAmounts(shares - attributed, stake, Number(raw!.pmRealizedPnlUsdc ?? 0));
-    return amounts ? { ...amounts, pmMatchResult: "equal_split", kind: resolved.kind } : null;
+    const amounts = polymarketSplitAmounts(polymarketFinalPayout(market, heldAssetId)!.price, shares - attributed, stake, Number(raw!.pmRealizedPnlUsdc ?? 0));
+    return amounts ? { ...amounts, pmMatchResult: resolved.kind, kind: resolved.kind } : null;
   }
 
   if (heldAssetId === resolved.winningAssetId) {

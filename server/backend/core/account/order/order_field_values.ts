@@ -10,7 +10,7 @@ export function parseNum<T>(v: unknown, fallback: T | number = 0): number | T {
 
 export function normalizePmMatchResult(raw: unknown): PmMatchResult | undefined {
   const s = String(raw ?? "").trim().toLowerCase();
-  if (s === "win" || s === "lose" || s === "equal_split")
+  if (s === "win" || s === "lose" || s === "equal_split" || s === "split")
     return s;
   return undefined;
 }

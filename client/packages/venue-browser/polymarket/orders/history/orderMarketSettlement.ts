@@ -1,7 +1,7 @@
 /** 市场快照到单笔订单结算；不读网络、缓存、账号或浏览器存储。 */
 import type { VenueOrder } from "@changmen/client-core/contract";
 import { polymarketMarketAssetIds, polymarketMarketHasAsset, polymarketMarketAssetForOutcome, polymarketOfficialWinner, polymarketConditionsAgree } from "@changmen/shared/pm_market_assets";
-import { polymarketEqualSplitResolved, polymarketEqualSplitAmounts, polymarketFinalPayout, polymarketVerifiedOrderPayout } from "@changmen/shared/pm_settlement";
+import { polymarketSplitKind, polymarketSplitAmounts, polymarketFinalPayout, polymarketVerifiedOrderPayout } from "@changmen/shared/pm_settlement";
 import { parseJsonArray, type PolymarketRawMarket } from "../../markets/parse";
 import { resolvePmFillShares } from "../positions/pmLogicalPosition";
 import { polymarketShareCount, round4 } from "./orderTradeAmounts";
@@ -17,7 +17,7 @@ export function findPolymarketWinnerIndex(prices: number[]): number {
   return winners.length === 1 ? winners[0]! : -1;
 }
 
-export type PolymarketSettlementKind = "official" | "price" | "equal_split";
+export type PolymarketSettlementKind = "official" | "price" | "equal_split" | "split";
 
 export type PolymarketSettlementResolution = {
   winningAssetId: string | null;
@@ -42,8 +42,8 @@ export function resolvePolymarketSettlement(
   market: PolymarketRawMarket | undefined,
 ): PolymarketSettlementResolution | null {
   if (!market) return null;
-  if (polymarketEqualSplitResolved(market))
-    return { winningAssetId: null, kind: "equal_split" };
+  const split = polymarketSplitKind(market);
+  if (split) return { winningAssetId: null, kind: split };
   const { assetId: official, ambiguous } = polymarketOfficialWinner(market);
   if (ambiguous) return null;
   if (official)
@@ -96,7 +96,7 @@ export function applyPolymarketSettlement(
     || (resolved.winningAssetId && !polymarketMarketHasAsset(market, resolved.winningAssetId))) return order;
 
   const settlement = polymarketFinalPayout(market, heldAssetId);
-  if (resolved.kind === "equal_split") return settlePolymarketEqualSplitOrder(order, settlement);
+  if (resolved.kind === "equal_split" || resolved.kind === "split") return settlePolymarketSplitOrder(order, settlement);
   if (resolved.kind === "price" && polymarketVerifiedOrderPayout(order) !== undefined) return order;
 
   const matchResult: "win" | "lose" = heldAssetId === resolved.winningAssetId ? "win" : "lose";
@@ -140,12 +140,15 @@ export function applyPolymarketSettlement(
 }
 
 /** [changmen 扩展] Final payout determines money; financial Win/Lose does not label the match winner. */
-export function settlePolymarketEqualSplitOrder(order: VenueOrder, settlement?: VenueOrder["pmSettlement"]): VenueOrder {
+export function settlePolymarketSplitOrder(order: VenueOrder, settlement: VenueOrder["pmSettlement"] = order.pmSettlement): VenueOrder {
   if (order.pmSide === "sell") return order;
   const shares = resolvePmFillShares(order);
   const attr = Number(order.pmAttributedSellShares ?? 0);
   if (!(shares > 0) || !Number.isFinite(attr) || attr < 0 || attr > shares + 0.01) return order;
-  const base = { ...order, pmMatchResult: "equal_split" as const, ...(settlement ? { pmSettlement: settlement } : {}) };
+  const price = settlement?.price ?? 0.5;
+  const pmMatchResult = price === 0.5 ? "equal_split" : "split";
+  const base: VenueOrder = { ...order, pmMatchResult, ...(settlement ? { pmSettlement: settlement } : {}) };
+  if (pmMatchResult === "split" && polymarketVerifiedOrderPayout(base) === undefined) return order;
   // Keep the official fill precision until cash is rounded; rounding shares first can change the payout.
   const remaining = Math.max(0, shares - attr);
   if (order.pmSellState === "closed" || (attr > 0 && remaining <= 0.01)) return base;
@@ -165,6 +168,6 @@ export function settlePolymarketEqualSplitOrder(order: VenueOrder, settlement?: 
     else if (order.status === "none" && Number.isFinite(order.money)) realized = order.money;
     else return order;
   }
-  const amounts = polymarketEqualSplitAmounts(remaining, remainingCost, realized);
+  const amounts = polymarketSplitAmounts(price, remaining, remainingCost, realized);
   return amounts ? { ...base, ...amounts, pmRealizedPnlUsdc: realized, pmSellState: "settled" } : order;
 }

@@ -142,8 +142,8 @@ function displayBlocks(rows: OrderRow[]) {
               :text="pmOrderSideTagText(block.row) || pfOrderSideTagText(block.row)"
             />
             <OrderTag
-              v-if="isPmBuyOrderListRow(block.row) && block.row.PmMatchResult === 'EqualSplit'"
-              title="官方最终赛果：每份兑付 $0.50；右侧输赢角标表示订单盈亏"
+              v-if="isPmBuyOrderListRow(block.row) && (block.row.PmMatchResult === 'EqualSplit' || block.row.PmMatchResult === 'Split')"
+              :title="block.row.PmMatchResult === 'Split' ? '按持有选项的官方兑付比例结算，右侧输赢角标表示订单盈亏' : '官方最终赛果：每份兑付 $0.50；右侧输赢角标表示订单盈亏'"
               :text="pmBuyLifecycleTagText(block.row)"
             />
             <OrderTag

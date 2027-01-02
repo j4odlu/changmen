@@ -70,11 +70,13 @@ function ordersUpsertSql(): string {
         'betMoney', orders.bet_money,
         'pmFillPrice', orders.raw->'pmFillPrice', 'pmFeeUsdc', orders.raw->'pmFeeUsdc',
         'pmOrigin', 'changmen', 'pmSide', 'buy',
-        'pmSettlement', COALESCE(NULLIF(EXCLUDED.raw->'pmSettlement','null'::jsonb), orders.raw->'pmSettlement'),
-        'pmMatchResult', CASE WHEN lower(COALESCE(orders.raw->>'pmMatchResult','')) = 'equal_split' THEN orders.raw->'pmMatchResult'
-          WHEN lower(COALESCE(EXCLUDED.raw->>'pmMatchResult','')) IN ('win','lose','lost','equal_split') THEN EXCLUDED.raw->'pmMatchResult'
+        'pmSettlement', CASE WHEN orders.raw->>'pmMatchResult' = 'split' AND EXCLUDED.raw->>'pmMatchResult' IS DISTINCT FROM 'split'
+          THEN orders.raw->'pmSettlement'
+          ELSE COALESCE(NULLIF(EXCLUDED.raw->'pmSettlement','null'::jsonb), orders.raw->'pmSettlement') END,
+        'pmMatchResult', CASE WHEN lower(COALESCE(orders.raw->>'pmMatchResult','')) IN ('equal_split','split') THEN orders.raw->'pmMatchResult'
+          WHEN lower(COALESCE(EXCLUDED.raw->>'pmMatchResult','')) IN ('win','lose','lost','equal_split','split') THEN EXCLUDED.raw->'pmMatchResult'
           ELSE COALESCE(NULLIF(orders.raw->'pmMatchResult','null'::jsonb), CASE WHEN lower(orders.status) IN ('win','lose','lost') THEN to_jsonb(orders.status) END) END,
-        'pmSellState', CASE WHEN lower(COALESCE(orders.raw->>'pmMatchResult','')) = 'equal_split' THEN orders.raw->'pmSellState'
+        'pmSellState', CASE WHEN lower(COALESCE(orders.raw->>'pmMatchResult','')) IN ('equal_split','split') THEN orders.raw->'pmSellState'
           ELSE COALESCE(EXCLUDED.raw->'pmSellState', orders.raw->'pmSellState') END,
         'pmShares', (orders.raw->>'pmGtcBuyShares')::float8,
         'pmAttributedSellShares', greatest(COALESCE((orders.raw->>'pmAttributedSellShares')::float8,0),COALESCE((EXCLUDED.raw->>'pmAttributedSellShares')::float8,0)),

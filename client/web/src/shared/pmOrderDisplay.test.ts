@@ -25,6 +25,14 @@ import {
 } from "./pmOrderDisplay";
 import type { OrderRow } from "@/types/order";
 
+it("shows the held payout separately from financial profit", () => {
+  const row = { Type: "Polymarket", PmSide: "buy", PmMatchResult: "Split", PmSellState: "settled",
+    PmSettlement: { price: 0.46, source: "resolution", conditionId: "c", assetId: "202" }, Money: -1 } as OrderRow;
+  expect(pmBuyLifecycleTagText(row)).toBe("每份 $0.46 已结算");
+  expect(resolvePmOrderListStatusClass(row)).toBe("Lose");
+  expect(resolvePmOrderListStatusClass({ ...row, Money: 0 })).toBe("Return");
+});
+
 const pmBuy: OrderRow = {
   Type: "Polymarket",
   PmSide: "buy",

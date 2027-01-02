@@ -36,7 +36,7 @@ export interface GtcSellRowProjection extends Record<string, unknown> { id: unkn
 export interface GtcMergedSellEvents extends GtcPositionEvents { sells: GtcSellEvent[] }
 
 import { Currency, getExchange } from "@changmen/shared/currency";
-import { polymarketIsEqualSplitOrder, polymarketProfitStatus } from "@changmen/shared/pm_settlement";
+import { polymarketSplitOrderPrice, polymarketProfitStatus } from "@changmen/shared/pm_settlement";
 
 const round4: (value: number) => number = value => Math.round(value * 10000) / 10000;
 const hasNumber: (value: unknown) => boolean = value => value != null && value !== "" && Number.isFinite(Number(value));
@@ -67,16 +67,16 @@ export function gtcOrderLedger(order: GtcLedgerOrder): GtcLedgerProjection | und
   const remaining = Math.max(0, shares - sold);
   const realized = round4(proceeds - allocated);
   const result = String(raw.pmMatchResult ?? order.status ?? "").toLowerCase();
-  const equalSplit = polymarketIsEqualSplitOrder(raw);
-  const settled = equalSplit || ["win", "lose", "lost"].includes(result);
-  const payout = equalSplit ? remaining * 0.5 : settled && result === "win" ? remaining : 0;
+  const splitPrice = polymarketSplitOrderPrice(raw);
+  const settled = splitPrice !== undefined || ["win", "lose", "lost"].includes(result);
+  const payout = splitPrice !== undefined ? remaining * splitPrice : settled && result === "win" ? remaining : 0;
   const pnlUsdc = round4(realized + (settled ? payout - remainingCost : 0));
   const fx = getExchange(Currency.USDT);
   const money = round4(pnlUsdc * fx);
   // 结算/全部卖出直接核对总现金，避免逐次人民币取整或余仓重复结算。
   const finalMoney = settled || (hasSale && remaining <= 0.01)
     ? round4((proceeds + payout) * fx - Number(order.bet_money)) : money;
-  const state = hasSale && remaining <= 0.01 ? "closed" : equalSplit ? "settled" : hasSale ? "partial" : raw.pmSellState;
+  const state = hasSale && remaining <= 0.01 ? "closed" : splitPrice !== undefined ? "settled" : hasSale ? "partial" : raw.pmSellState;
   const events = mergeGtcSellEvents(raw);
   const positionEvents = events && shares > 0 ? { ...raw.positionEvents, sells: events.sells.map(event => ({ ...event,
     pnl: round4(Number(event.proceeds) - round4(cost * Number(event.shares) / shares)) })) } : undefined;
@@ -87,7 +87,7 @@ export function gtcOrderLedger(order: GtcLedgerOrder): GtcLedgerProjection | und
       reward: round4((proceeds + payout) * fx), pmShares: shares, pmStakeUsdc: remainingCost,
       pmAttributedSellShares: sold, pmRealizedPnlUsdc: hasSale ? realized : 0,
       ...(hasSale ? { pmSellProceeds: proceeds } : {}),
-      ...(settled ? { pmMatchResult: equalSplit ? "equal_split" : result === "win" ? "win" : "lose" } : {}),
+      ...(settled ? { pmMatchResult: splitPrice !== undefined ? (splitPrice === 0.5 ? "equal_split" : "split") : result === "win" ? "win" : "lose" } : {}),
       ...(positionEvents ? { positionEvents } : {}),
       ...(state ? { pmSellState: state } : {}),
     } };

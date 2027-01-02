@@ -211,7 +211,7 @@ export interface AdminOrderRow {
   pmSellProceeds?: number;
   pmLastSellOrderId?: string;
   pmSellState?: "open" | "partial" | "closed" | "settled";
-  pmMatchResult?: "win" | "lose" | "equal_split";
+  pmMatchResult?: "win" | "lose" | "equal_split" | "split";
   pmSettlement?: import("@changmen/shared/pm_settlement").PolymarketOrderSettlement;
   pmSide?: "buy" | "sell";
   pmGtcExecutionId?: string;

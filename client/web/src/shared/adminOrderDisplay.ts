@@ -91,7 +91,7 @@ export function adminOrderToOrderRow(
     PmSellProceeds: row.pmSellProceeds,
     PmLastSellOrderId: row.pmLastSellOrderId,
     PmSellState: row.pmSellState,
-    PmMatchResult: row.pmMatchResult === "equal_split" ? "EqualSplit" : row.pmMatchResult === "win" ? "Win" : row.pmMatchResult === "lose" ? "Lose" : undefined,
+    PmMatchResult: row.pmMatchResult === "split" ? "Split" : row.pmMatchResult === "equal_split" ? "EqualSplit" : row.pmMatchResult === "win" ? "Win" : row.pmMatchResult === "lose" ? "Lose" : undefined,
     PmSettlement: row.pmSettlement,
     PmSide: row.pmSide,
     ...(row.pmGtcExecutionId ? { PmGtcExecutionId: row.pmGtcExecutionId, PmGtcBuyShares: row.pmGtcBuyShares } : {}),

@@ -5,10 +5,10 @@
 import type { VenueOrder } from "@changmen/client-core/contract";
 import { getExchange, Currency } from "@changmen/shared/currency";
 import { polymarketConditionsAgree, polymarketMarketHasAsset } from "@changmen/shared/pm_market_assets";
-import { polymarketIsEqualSplitOrder, polymarketVerifiedOrderPayout, polymarketFinalPayout } from "@changmen/shared/pm_settlement";
+import { polymarketSplitOrderPrice, polymarketVerifiedOrderPayout, polymarketFinalPayout } from "@changmen/shared/pm_settlement";
 import type { PolymarketRawMarket } from "../../markets/parse";
 import { resolvePmFillShares, resolvePmRemainingShares } from "../positions/pmLogicalPosition";
-import { resolvePolymarketSettlement, settlePolymarketEqualSplitOrder } from "./orderMarketSettlement";
+import { resolvePolymarketSettlement, settlePolymarketSplitOrder } from "./orderMarketSettlement";
 import { round4 } from "./orderTradeAmounts";
 
 /** RDS 侧栏行（CNY）→ 同步更新使用的 USDC VenueOrder */
@@ -96,15 +96,15 @@ export function updateStoredPolymarketOrderFromClob(stored: VenueOrder, clob: Ve
   const blockGammaSettlement = changmenSoldOutBlocksGammaSettlement(base);
   if (polymarketVerifiedOrderPayout(base) !== undefined && polymarketVerifiedOrderPayout(clob) === undefined)
     return base;
-  // Final 50/50 supersedes an earlier paper winner, and survives later stale/no-result snapshots.
-  if (polymarketIsEqualSplitOrder(clob) || polymarketIsEqualSplitOrder(base)) {
+  // Final split supersedes an earlier paper winner, and survives later stale/no-result snapshots.
+  if (polymarketSplitOrderPrice(clob) !== undefined || polymarketSplitOrderPrice(base) !== undefined) {
     const sameAsset = !!base.pmTokenId && base.pmTokenId === clob.pmTokenId
       && !!base.pmConditionId && !!clob.pmConditionId && polymarketConditionsAgree(base.pmConditionId, clob.pmConditionId);
-    if (!sameAsset) return polymarketIsEqualSplitOrder(base) ? settlePolymarketEqualSplitOrder(base) : base;
-    return settlePolymarketEqualSplitOrder({ ...base,
+    if (!sameAsset) return polymarketSplitOrderPrice(base) !== undefined ? settlePolymarketSplitOrder(base) : base;
+    return settlePolymarketSplitOrder({ ...base,
       pmShares: Math.max(Number(base.pmShares) || 0, Number(clob.pmShares) || 0),
       pmFeeUsdc: base.pmFeeUsdc ?? clob.pmFeeUsdc,
-    }, clob.pmSettlement ?? base.pmSettlement);
+    }, polymarketSplitOrderPrice(clob) !== undefined ? clob.pmSettlement : base.pmSettlement);
   }
   const gammaSettled = clob.status !== "none";
   // 官方 winner 写 settled（隐藏卖出）。
@@ -241,7 +241,7 @@ export function updateStoredPolymarketOrderFromMarket(
   if (!polymarketMarketHasAsset(market, String(stored.pmTokenId))
     || (resolved.winningAssetId && !polymarketMarketHasAsset(market, resolved.winningAssetId))) return base;
   const settlement = polymarketFinalPayout(market, String(stored.pmTokenId));
-  if (resolved.kind === "equal_split") return settlePolymarketEqualSplitOrder(base, settlement);
+  if (resolved.kind === "equal_split" || resolved.kind === "split") return settlePolymarketSplitOrder(base, settlement);
   // A receipt can only be issued from a final official result, never from a price threshold.
   if (stored.pmSellState === "settled" && resolved.kind === "price") return base;
   const result = stored.pmTokenId === resolved.winningAssetId ? "win" : "lose";

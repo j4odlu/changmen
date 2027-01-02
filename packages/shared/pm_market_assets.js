@@ -109,6 +109,8 @@ export function mergePolymarketClobMarket(clob, base, expectedConditionId) {
   const labels = baseIds.length ? jsonArray(base?.outcomes) : [];
   return {
     ...(base ?? {}), ...identity,
+    // CLOB token enumeration alone does not establish the payout vector order.
+    ...(!baseIds.length ? { clobOnlyAssetOrder: true } : {}),
     condition_id: expectedConditionId ?? base?.condition_id ?? base?.conditionId ?? clob?.condition_id ?? clob?.conditionId,
     question: base?.question ?? clob?.question,
     title: base?.title ?? base?.question ?? clob?.question,

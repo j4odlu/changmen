@@ -1,5 +1,5 @@
 import type { PolymarketActivityBuyCost } from "./history/pmActivity";
-import { polymarketIsEqualSplitOrder, polymarketEqualSplitAmounts } from "@changmen/shared/pm_settlement";
+import { polymarketSplitOrderPrice, polymarketSplitAmounts } from "@changmen/shared/pm_settlement";
 import { POLYMARKET_CLOB_API } from "../api";
 import { resolvePolymarketBuyCostFromActivity } from "./history/pmActivity";
 import { polymarketPluginGet } from "../transport/transport";
@@ -241,9 +241,10 @@ function applyOfficialBuyCostToOrder<T extends {
   const sellState = String(order.pmSellState ?? "").toLowerCase();
   const attr = Number(order.pmAttributedSellShares) || 0;
   const isBuy = String(order.pmSide ?? "buy").toLowerCase() !== "sell";
-  if (isBuy && polymarketIsEqualSplitOrder(order) && attr <= 0.0001 && sellState !== "closed" && sellState !== "partial") {
-    const amounts = polymarketEqualSplitAmounts(shares, allIn.allInStakeUsdc);
-    return amounts ? { ...next, ...amounts, pmMatchResult: "equal_split", pmSellState: "settled" } : next;
+  const splitPrice = polymarketSplitOrderPrice(order);
+  if (isBuy && splitPrice !== undefined && attr <= 0.0001 && sellState !== "closed" && sellState !== "partial") {
+    const amounts = polymarketSplitAmounts(splitPrice, shares, allIn.allInStakeUsdc);
+    return amounts ? { ...next, ...amounts, pmMatchResult: order.pmMatchResult, pmSellState: "settled" } : next;
   }
   if (
     isBuy

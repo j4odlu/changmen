@@ -52,6 +52,8 @@ export function isPmMarketSettledBuy(row: OrderRow): boolean {
 export function pmBuyLifecycleTagText(row: OrderRow): string | null {
   if (isPmPendingOrder(row)) return "待确认";
   if (isPmBuyOrderListRow(row) && polymarketIsEqualSplitOrder(row)) return "50/50 已结算";
+  if (isPmBuyOrderListRow(row) && row.PmMatchResult === "Split" && row.PmSettlement)
+    return `每份 $${formatPolymarketApiDecimal(row.PmSettlement.price)} 已结算`;
   if (isPmManuallySoldBuy(row)) {
     const state = String(row.PmSellState ?? "").toLowerCase();
     // 仍有剩余仓：部分卖出；已卖光不再打「已卖出」（角标改输赢，卖出看附属块）
@@ -83,7 +85,7 @@ export function resolvePmOrderListStatusClass(row: OrderRow): string {
   if (!isPmOrderListRow(row))
     return String(normalizeOrderStatus(String(row.Status ?? "None")));
 
-  if (isPmBuyOrderListRow(row) && polymarketIsEqualSplitOrder(row)
+  if (isPmBuyOrderListRow(row) && (polymarketIsEqualSplitOrder(row) || row.PmMatchResult === "Split")
     && (row.PmSellState === "settled" || row.PmSellState === "closed")) {
     const money = Number(row.Money) || 0;
     return money > 0 ? "Win" : money < 0 ? "Lose" : "Return";

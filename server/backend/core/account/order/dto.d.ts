@@ -71,7 +71,7 @@ export interface OrderProjection {
   PmSellState?: "open" | "partial" | "closed" | "settled";
   PmSide?: "buy" | "sell";
   PmBuyOrderId?: string;
-  PmMatchResult?: "Win" | "Lose" | "EqualSplit";
+  PmMatchResult?: "Win" | "Lose" | "Split" | "EqualSplit";
   PmSettlement?: unknown;
   PfSide?: "buy" | "sell";
   PfBuyOrderId?: string;

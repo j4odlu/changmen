@@ -12,6 +12,12 @@ export async function getPlayerOrder(body: Record<string, unknown>) {
   return unwrap(await post<PlayerOrdersInfo>("Client_GetPlayerOrder", body));
 }
 
+/** 仅取待核对卖单对应的原买单。旧服务端忽略新参数时也不展开历史和流水。 */
+export async function getPmSellParents(playerId: number, pmSellParentIds: string[]): Promise<OrderRow[]> {
+  const { orders } = await getPlayerOrder({ playerId, pmSellParentIds, includeLogs: false, sinceCreateAt: Date.now() });
+  return orders;
+}
+
 export async function getUsers() {
   return unwrap(await post<UserListRow[]>("Client_GetUsers"));
 }

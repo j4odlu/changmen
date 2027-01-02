@@ -58,7 +58,7 @@ const emit = defineEmits<{
 }>();
 
 const { pfMatchText, pfBetText, pfItemText, peObserveTag } = useOrderListLabels(props);
-const { statusClass, showPmSellButton, showPfSellButton, onPmSell, onPfSell, onCancelMakeup,
+const { pendingPmSellId, statusClass, showPmSellButton, showPfSellButton, onPmSell, onPfSell, onCancelMakeup,
   isPmManualSellInFlight, isPfManualSellInFlight } = useOrderListActions(props, betId => emit("cancelMakeup", betId));
 const liveQuotes = useOrderListLiveQuotes(props);
 const rayStatusClass = useRayOrderDisplay();
@@ -212,6 +212,13 @@ function displayBlocks(rows: OrderRow[]) {
                   </button>
                   </template>
                 </div>
+                <template v-if="block.prediction.venue === 'pm' && !block.row.DisplayOnly">
+                  <template v-for="sellId in [pendingPmSellId(block.row)]" :key="sellId">
+                    <div v-if="sellId" class="order__profit-line order__pending-sell" style="overflow-wrap: anywhere; white-space: normal; user-select: text">
+                      卖单核对中 · {{ sellId }}
+                    </div>
+                  </template>
+                </template>
               </template>
             </template>
             <template v-else>

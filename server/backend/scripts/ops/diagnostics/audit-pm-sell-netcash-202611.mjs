@@ -148,15 +148,15 @@ await parallel(ordinary, 4, async sale => {
     if (order) {
     assert.equal(key(order.id), key(sale.order_id)); assert.equal(order.side, 'SELL');
     assert.equal(order.asset_id, sale.raw.pmTokenId); assert.equal(key(order.market), key(sale.raw.pmConditionId));
-    assert(Array.isArray(order.associate_trades) && order.associate_trades.length);
+    assert(order.associate_trades == null || Array.isArray(order.associate_trades));
     }
     const matchedTrades = (accountTrades.get(String(sale.player_id)) || []).filter(trade => key(trade.taker_order_id) === key(sale.order_id)
       || (trade.maker_orders || []).some(part => key(part.order_id) === key(sale.order_id)));
-    const ids = order?.associate_trades || matchedTrades.map(trade => trade.id);
+    const ids = order?.associate_trades?.length ? order.associate_trades : matchedTrades.map(trade => trade.id);
     assert(ids.length, 'No matching trade in complete account history');
     const fills = new Map();
     for (const id of [...new Set(ids)]) {
-      const body = order ? await cached(`trade-${sale.player_id}-${id}`, () => clob(sale.player_id, '/data/trades', '?id=' + encodeURIComponent(id)))
+      const body = order?.associate_trades?.length ? await cached(`trade-${sale.player_id}-${id}`, () => clob(sale.player_id, '/data/trades', '?id=' + encodeURIComponent(id)))
         : { data: matchedTrades.filter(trade => trade.id === id) };
       const rows = Array.isArray(body) ? body : body.data;
       assert(Array.isArray(rows) && rows.length);

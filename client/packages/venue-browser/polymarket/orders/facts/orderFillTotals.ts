@@ -5,8 +5,8 @@ import { round4 } from "../history/orderTradeAmounts";
 import { polymarketDecimalAmount } from "@changmen/shared/pm_amounts";
 
 export interface PolymarketFillOrderSnapshot {
-  id?: string; market?: string; asset_id?: string; side?: string; status?: string;
-  size_matched?: string | number; original_size?: string | number; associate_trades?: string[];
+  id?: string; market?: string; maker_address?: string; asset_id?: string; side?: string; status?: string;
+  size_matched?: string | number; original_size?: string | number; associate_trades?: string[] | null;
 }
 const key = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 const terminal = new Set(["MATCHED", "CANCELED", "CANCELLED", "CANCELED_MARKET_RESOLVED", "EXPIRED"]);
@@ -17,14 +17,17 @@ export function polymarketOrderFillTradeIds(order: PolymarketFillOrderSnapshot |
   const matched = polymarketDecimalAmount(order.size_matched), original = polymarketDecimalAmount(order.original_size);
   if (!Number.isFinite(matched) || matched <= 0 || !Number.isFinite(original) || original <= 0 || matched > original + .000001
     || String(order.status).trim().toUpperCase() === "MATCHED" && Math.abs(matched - original) > .000001
-    || !Array.isArray(order.associate_trades) || !order.associate_trades.length || order.associate_trades.some(id => !key(id))) return null;
+  ) return null;
+  // null 表示原单无效，空数组表示需按原单号从成交分页中找回关联。
+  if (order.associate_trades == null) return [];
+  if (!Array.isArray(order.associate_trades) || order.associate_trades.some(id => !key(id))) return null;
   return [...new Set(order.associate_trades.map(key))];
 }
 
 export function polymarketOrderFillTotals(order: PolymarketFillOrderSnapshot, rows: PolymarketTradeRow[], orderId: string,
   side: "BUY" | "SELL", minimumShares = 0): { shares: number; usdc: number } | null {
   const ids = polymarketOrderFillTradeIds(order, orderId, side);
-  if (!ids || !Array.isArray(rows) || !Number.isFinite(minimumShares) || minimumShares < 0) return null;
+  if (!ids?.length || !Array.isArray(rows) || !Number.isFinite(minimumShares) || minimumShares < 0) return null;
   const expected = new Set(ids), found = new Set<string>();
   const executions = new Map<string, { signature: string; shares: number; notional: number }>();
   for (const trade of rows) {

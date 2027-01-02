@@ -4,12 +4,12 @@ const account = vi.hoisted(() => Object.fromEntries(["createTagPlatform", "listT
 const db = vi.hoisted(() => ({ loadAccountsForUser: vi.fn(), listProfileRows: vi.fn(), saveAccountsTransactionForUser: vi.fn(), mutateAccountsForUser: vi.fn() }));
 const host = vi.hoisted(() => ({ removeAccountForUser: vi.fn(), isUserSettingKey: vi.fn(), setUserSetting: vi.fn(), getUserSetting: vi.fn(), getAccountsForUser: vi.fn() }));
 const orders = vi.hoisted(() => ({ listByPlayer: vi.fn(), saveOrder: vi.fn(), listUserProfitRank: vi.fn(), listByDatePage: vi.fn(), saveOrderBind: vi.fn(), rebindOrderLink: vi.fn(), scrubClientOrder: vi.fn(), toDateKey: vi.fn() }));
-const ports = vi.hoisted(() => ({ owned: vi.fn(), monitor: vi.fn(), observation: vi.fn() }));
-vi.mock("@changmen/db", () => ({ fetchPlayersByIds() { throw Error("Unexpected ownership query"); } }));
+const ports = vi.hoisted(() => ({ owned: vi.fn(), monitor: vi.fn(), observation: vi.fn(), parents: vi.fn() }));
+vi.mock("@changmen/db", () => ({ fetchOrdersByPlayerOrderIdsStrict: ports.parents, fetchPlayersByIds() { throw Error("Unexpected ownership query"); } }));
 vi.mock("./account_store.js", () => account);
 vi.mock("../db/store.js", () => db);
 vi.mock("../esport-api/store.js", () => ({ default: host }));
-vi.mock("./order_store.js", () => orders);
+vi.mock("./order_store.js", () => ({ ...orders, toClientOrder: row => ({ OrderID: row.order_id, PmSide: row.raw.pmSide }) }));
 vi.mock("./ray_monitor_orders.js", () => ({ listRayMonitorOrders: ports.monitor }));
 vi.mock("./player_ownership.js", async original => ({ ...await original(), assertPlayerOwnedByUser: ports.owned }));
 vi.mock("../admin_tools/order_observation.js", () => ({ saveObservationBatch: ports.observation }));
@@ -120,6 +120,34 @@ describe("client account service business boundaries", () => {
   });
   it("keeps RAY recovery's exact boolean flag and bypass of ordinary history", async () => {
     const ids = [" original "]; expect(await service.handleGetPlayerOrder({ playerId: 7, rayMonitorOnly: true, orderIds: ids }, "u")).toEqual({ ok: true, info: { logs: [], orders: [] } }); expect(ports.monitor).toHaveBeenCalledWith(7, "u", ids); expect(account.listMoneyLogs).not.toHaveBeenCalled(); expect(orders.listByPlayer).not.toHaveBeenCalled();
+  });
+  it.each([true, false])("recovers only requested PM parent buys for an owned account across dates (form=%s)", async form => {
+    const buy = "0x" + "a".repeat(64), sell = "0x" + "b".repeat(64);
+    const body = { playerId: form ? "7" : 7, pmSellParentIds: form ? JSON.stringify([buy, buy, sell]) : [buy, buy, sell] };
+    ports.owned.mockResolvedValue({ ok: true, player: player({ provider: "Polymarket" }) });
+    const original = { provider: "Polymarket", order_id: buy, player_id: 7, user_id: "u", raw: { pmSide: "buy" } };
+    ports.parents.mockResolvedValue([original, { ...original, player_id: 8 }, { ...original, user_id: "another" }, { ...original, provider: "RAY" },
+      { ...original, order_id: "other" }, { ...original, order_id: sell, raw: { pmSide: "sell" } }]);
+    expect(await service.handleGetPlayerOrder(body, "u")).toEqual({ ok: true, info: {
+      logs: [], orders: [{ OrderID: buy, PmSide: "buy" }],
+    } });
+    expect(ports.parents).toHaveBeenCalledExactlyOnceWith(7, "u", [buy, sell]);
+    expect(account.listMoneyLogs).not.toHaveBeenCalled();
+    expect(orders.listByPlayer).not.toHaveBeenCalled();
+    ports.parents.mockRejectedValueOnce(Error("DB unavailable"));
+    expect((await service.handleGetPlayerOrder(body, "u")).ok).toBe(false);
+  });
+  it("never expands an invalid or unauthorized PM parent lookup into an account history read", async () => {
+    const id = "0x" + "a".repeat(64);
+    const body = { playerId: 7, pmSellParentIds: [id] };
+    ports.owned.mockResolvedValueOnce({ ok: false, msg: "denied" });
+    expect((await service.handleGetPlayerOrder(body, "other")).ok).toBe(false);
+    expect((await service.handleGetPlayerOrder(body, "u")).ok).toBe(false);
+    ports.owned.mockResolvedValue({ ok: true, player: player({ provider: "Polymarket" }) });
+    for (const pmSellParentIds of [[], null, id, ["*"], [id, ""], Array(1001).fill(id)])
+      expect((await service.handleGetPlayerOrder({ playerId: 7, pmSellParentIds }, "u")).ok).toBe(false);
+    expect(ports.parents).not.toHaveBeenCalled();
+    expect(orders.listByPlayer).not.toHaveBeenCalled();
   });
   it("converts only RAY recovery errors into the existing error response", async () => {
     ports.monitor.mockRejectedValueOnce(Error("strict read")); expect(await service.handleGetPlayerOrder({ playerId: 7, rayMonitorOnly: true }, "u")).toEqual({ ok: false, msg: "strict read" }); ports.monitor.mockRejectedValueOnce("failure"); expect(await service.handleGetPlayerOrder({ playerId: 7, rayMonitorOnly: true }, "u")).toEqual({ ok: false, msg: "RAY 监控恢复失败" });

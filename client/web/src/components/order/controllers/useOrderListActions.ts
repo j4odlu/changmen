@@ -1,6 +1,6 @@
 import type { OrderRow } from "@/types/order";
 import { ElMessageBox } from "element-plus";
-import { canManualSellPmBuy, confirmAndSellPmBuyOrder, isPmManualSellClosing, isPmManualSellInFlight } from "@/stores/account/pmManualSell";
+import { canManualSellPmBuy, confirmAndSellPmBuyOrder, isPmManualSellClosing, isPmManualSellInFlight, pendingPmSellId } from "@/stores/account/pmManualSell";
 import { canManualSellPfBuy, confirmAndSellPfBuyOrder, isPfManualSellInFlight } from "@/stores/account/pfManualSell";
 import { isPfOrderListRow, resolvePfOrderListStatusClass } from "@/shared/pfOrderDisplay";
 import { resolvePmOrderListStatusClass } from "@/shared/pmOrderDisplay";
@@ -51,5 +51,5 @@ export function useOrderListActions(props: Readonly<{ allowPmSell: boolean; allo
   }
 
 
-  return { statusClass, showPmSellButton, showPfSellButton, onPmSell, onPfSell, onCancelMakeup, isPmManualSellInFlight, isPfManualSellInFlight };
+  return { pendingPmSellId, statusClass, showPmSellButton, showPfSellButton, onPmSell, onPfSell, onCancelMakeup, isPmManualSellInFlight, isPfManualSellInFlight };
 }

@@ -6,7 +6,7 @@ import { useOrderListActions } from "./useOrderListActions";
 const api = vi.hoisted(() => ({ pm: vi.fn(), pf: vi.fn(), pmAllowed: vi.fn(), pfAllowed: vi.fn(),
   closing: vi.fn(), pmBusy: vi.fn(), pfBusy: vi.fn(), confirm: vi.fn() }));
 vi.mock("@/stores/account/pmManualSell", () => ({ canManualSellPmBuy: api.pmAllowed, confirmAndSellPmBuyOrder: api.pm,
-  isPmManualSellClosing: api.closing, isPmManualSellInFlight: api.pmBusy }));
+  pendingPmSellId: () => "", isPmManualSellClosing: api.closing, isPmManualSellInFlight: api.pmBusy }));
 vi.mock("@/stores/account/pfManualSell", () => ({ canManualSellPfBuy: api.pfAllowed, confirmAndSellPfBuyOrder: api.pf,
   isPfManualSellInFlight: api.pfBusy }));
 vi.mock("element-plus", () => ({ ElMessageBox: { confirm: api.confirm } }));

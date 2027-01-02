@@ -167,7 +167,7 @@ export async function readGtcFacts(account: PlatformAccount, plan: GtcOrderRefer
   }
   const associated = order.associate_trades;
   // 官方将 associate_trades 标为可选；缺省时仍由完整分页和累计量核对成交。
-  if (associated !== undefined && !Array.isArray(associated))
+  if (associated != null && !Array.isArray(associated))
     throw new Error("GTC 原单关联 tradeId 字段格式无效");
   const error = status === "INVALID" ? "PM 返回订单无效（INVALID），剩余挂单与成交仍需核实" : !complete ? "GTC 成交分页截断" : "";
   return { order: { id, original: String(order.original_size), matched: String(order.size_matched), status, tradeIds: (associated ?? []).map(String) }, fills: [...fills.values()], complete: complete && !error, observedAt: Date.now(), ...(error ? { error } : {}) };

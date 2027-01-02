@@ -12,7 +12,7 @@ export interface PolymarketOrderRow {
   status?: string;
   size_matched?: string | number;
   original_size?: string | number;
-  associate_trades?: string[];
+  associate_trades?: string[] | null;
   order_type?: string;
   /** [changmen 扩展] 本地核验诊断，不是场馆订单状态。 */
   lookupError?: string;

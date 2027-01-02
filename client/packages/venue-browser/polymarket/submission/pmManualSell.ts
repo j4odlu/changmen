@@ -363,6 +363,7 @@ async function buildFilledOutcome(params: {
   sharesSold: number;
   fallbackPrice: number;
   sharesWanted: number;
+  submittedAt?: number;
 }): Promise<PolymarketManualSellFinalOutcome> {
   // POST 与 trades 的名义金额不作为净回款，索引滞后时继续核对同一卖单。
   const cash = await readPolymarketSellCash(params.account, params.sellOrderId, params.sharesSold,
@@ -380,7 +381,8 @@ async function buildFilledOutcome(params: {
     sharesSold,
     proceedsUsdc,
     fillPrice,
-    createAt: Date.now(),
+    // 跨日恢复沿用原成交时间，避免将旧卖单记成今天或漏掉 GTC 的原成交。
+    createAt: cash.matchedAt ?? params.submittedAt ?? Date.now(),
   });
   return {
     outcome: "filled",
@@ -438,13 +440,27 @@ export async function awaitPolymarketManualSellFinalOutcome(params: {
       buy,
       sellOrderId,
       sharesSold: fromPost.sharesSold,
+      submittedAt: attempt?.submittedAt,
       fallbackPrice,
       sharesWanted,
     });
   }
 
-  // Recovery proves submission/identity. Its single trade snapshot does not prove
-  // the complete sold quantity or cash amount; reconcile the original order below.
+  // 已确认撮合的原卖单无需重新等待实时推送。日志份数只作下限，仍查原单、完整成交及净回款。
+  const recoveredShares = polymarketShareCount(recoveredEvidence?.row?.size_matched);
+  if (!params.postResponse && attempt?.side === "SELL" && recoveredShares > 0
+    && recoveredEvidence?.row?.id?.toLowerCase() === sellOrderId.toLowerCase()
+    && interpretPolymarketOrderRow(recoveredEvidence.row) === "matched") {
+    // 本轮只查一次，证据未齐交由 closing 定时续查，避免阻塞同批其它旧卖单。
+    const fill = await resolvePolymarketSellFillWithRetry(params.account, sellOrderId, undefined,
+      { orderRow: recoveredEvidence.row, maxRetries: 1 });
+    if (!(fill.sharesSold > 0 && fill.proceedsUsdc > 0))
+      return { outcome: "pending", sellOrderId, reason: "卖单已有成交证据，完整成交金额仍待场馆确认" };
+    return buildFilledOutcome({
+      account: params.account, buy, sellOrderId, sharesSold: fill.sharesSold,
+      submittedAt: attempt.submittedAt, fallbackPrice, sharesWanted,
+    });
+  }
 
   const conditionId = String(buy.pmConditionId ?? "").trim();
   const delayInfo = conditionId
@@ -513,6 +529,7 @@ export async function awaitPolymarketManualSellFinalOutcome(params: {
       buy,
       sellOrderId,
       sharesSold: resolved.sharesSold,
+      submittedAt: attempt?.submittedAt,
       fallbackPrice,
       sharesWanted,
     });

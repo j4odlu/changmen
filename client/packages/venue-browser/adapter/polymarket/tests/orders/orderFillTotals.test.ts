@@ -127,3 +127,39 @@ it("waits for the missing linked execution rather than returning the first index
   }
   finally { vi.useRealTimers(); }
 });
+
+vi.mock("@changmen/venue-browser/polymarket/transport/transport", () => ({ polymarketL2Get: reads.trades }));
+
+it.each([{}, { associate_trades: null }, { associate_trades: [] }])("recovers exact maker and taker fills across pages for %j", async patch => {
+  const { order, rows } = snapshots();
+  delete order.associate_trades;
+  reads.order.mockResolvedValue({ ...order, ...patch });
+  reads.trades.mockResolvedValueOnce({ data: [rows[0], { ...rows[1], taker_order_id: "other" }], next_cursor: "next" })
+    .mockResolvedValueOnce({ data: [rows[0], { ...rows[1], taker_order_id: "other", asset_id: "202", side: "BUY",
+      maker_orders: [{ order_id: "ORDER-1", asset_id: "101", side: "SELL", matched_amount: "6", price: ".6" }] }], next_cursor: "LTE=" });
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toEqual({ shares: 10, usdc: 5.2 });
+  expect(reads.trades).toHaveBeenLastCalledWith(account, expect.stringContaining("market=condition&next_cursor=next"), "/data/trades");
+  expect(reads.byId).not.toHaveBeenCalled();
+  expect(reads.order).toHaveBeenCalledTimes(2);
+});
+
+it.each(["MA==", "", undefined])("rejects incomplete history even if the first page covers all shares (%s)", async next_cursor => {
+  const { order, rows } = snapshots();
+  reads.order.mockResolvedValue({ ...order, associate_trades: null });
+  reads.trades.mockResolvedValue({ data: rows, next_cursor });
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toBeNull();
+  expect(reads.trades).toHaveBeenCalledOnce();
+});
+
+it("checks buy quantity and any IDs that appear on reread", async () => {
+  const { order, rows } = snapshots();
+  const buy = { ...order, side: "BUY", associate_trades: null };
+  reads.order.mockResolvedValue(buy);
+  const data = rows.map(row => ({ ...row, side: "BUY" }));
+  reads.trades.mockResolvedValue({ data, next_cursor: "LTE=" });
+  reads.trades.mockResolvedValueOnce({ data: data.slice(0, 1), next_cursor: "LTE=" });
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toBeNull();
+  reads.order.mockResolvedValueOnce(buy).mockResolvedValueOnce({ ...buy, associate_trades: ["late"] });
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toBeNull();
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toEqual({ shares: 10, usdc: 5.2 });
+});

@@ -251,3 +251,10 @@ describe("isolated GTC adapter", () => {
     await expect(readGtcFacts({} as never, plan, "order", 1)).rejects.toThrow("游标重复");
   });
 });
+
+it.each([{}, { associate_trades: null }, { associate_trades: [] }])("keeps GTC maker fills without linked IDs %j", async patch => {
+  mocks.getOrder.mockResolvedValue({ id: "order", asset_id: "token", side: "BUY", original_size: "10", size_matched: "3", status: "LIVE", ...patch });
+  mocks.trades.mockResolvedValue({ data: [trade], next_cursor: "LTE=" });
+  const facts = await readGtcFacts({} as never, plan, "order", 100000);
+  expect(facts).toMatchObject({ complete: true, order: { matched: "3", tradeIds: [] }, fills: [{ tradeId: "t", shares: "3" }] });
+});

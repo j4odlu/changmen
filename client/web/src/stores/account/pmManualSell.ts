@@ -13,6 +13,7 @@ import {
   sellPolymarketBuyPosition,
 } from "@changmen/venue-browser/polymarket";
 import { saveOrders, getPmSubmission } from "@/api/order";
+import { getPmSellParents } from "@/api/chat";
 import { validatePmSubmission } from "@changmen/shared/pm_submission";
 import { groupOrdersByEffectiveLink } from "@/shared/orderLink";
 import { formatPolymarketApiDecimal } from "@/shared/pmOrderDisplay";
@@ -36,6 +37,11 @@ type ClosingEntry = {
 const sellingOrderIds = shallowRef(new Set<string>());
 /** 平仓确认中：买单 → 卖单号（session 内跨刷新保留） */
 const CLOSING_KEY = "pmManualSell.closing";
+const PM_ORDER_HASH = /^0x[0-9a-f]{64}$/i;
+function buyKey(value: unknown): string {
+  const id = String(value ?? "").trim();
+  return PM_ORDER_HASH.test(id) ? id.toLowerCase() : id;
+}
 const closingByBuyId = shallowRef(loadClosing());
 /** resume 防重入 */
 let resumeInFlight = false;
@@ -46,6 +52,8 @@ function scheduleResumePmManualSellClosings(delayMs = 5_000): void {
     return;
   resumeTimer = setTimeout(() => {
     resumeTimer = null;
+    // 多笔卖单串行核对时，下一轮定时器可能先于本轮结束。
+    if (resumeInFlight) return scheduleResumePmManualSellClosings();
     void resumePmManualSellClosings();
   }, delayMs);
 }
@@ -57,7 +65,7 @@ function loadClosing(): Map<string, ClosingEntry> {
     if (raw) {
       const obj = JSON.parse(raw) as Record<string, ClosingEntry | string>;
       for (const [buyId, v] of Object.entries(obj)) {
-        const id = String(buyId ?? "").trim();
+        const id = buyKey(buyId);
         if (!id)
           continue;
         if (typeof v === "string") {
@@ -106,7 +114,7 @@ function enterClosing(
   sellOrderId: string,
   opts?: { fallbackPrice?: number; sharesWanted?: number; account?: PlatformAccount },
 ): void {
-  const id = String(buyOrderId ?? "").trim();
+  const id = buyKey(buyOrderId);
   const sellId = String(sellOrderId ?? "").trim();
   if (!id)
     return;
@@ -122,7 +130,7 @@ function enterClosing(
 }
 
 function clearClosing(buyOrderId: string): void {
-  const id = String(buyOrderId ?? "").trim();
+  const id = buyKey(buyOrderId);
   if (!id || !closingByBuyId.value.has(id))
     return;
   const sellId = closingByBuyId.value.get(id)?.sellOrderId;
@@ -236,15 +244,33 @@ function applyManualSellOrdersLocally(buyRow: OrderRow, ordersToSave: VenueOrder
   const byId = new Map<string, OrderRow>();
   for (const rows of orderStore.orders.values()) {
     for (const row of rows)
-      byId.set(String(row.OrderID ?? ""), row);
+      byId.set(buyKey(row.OrderID), row);
   }
+  // 后台恢复历史交易时，不把旧日期的订单插进当前侧栏。
+  if (byId.get(buyKey(buyRow.OrderID))?.PlayerID !== buyRow.PlayerID) return;
   for (const local of venueOrdersToLocalRows(buyRow, ordersToSave)) {
-    const id = String(local.OrderID ?? "").trim();
+    const id = buyKey(local.OrderID);
     if (!id)
       continue;
     byId.set(id, local);
   }
   orderStore.orders = groupOrdersByEffectiveLink([...byId.values()]);
+}
+
+/** 核对及保存可能跨越用户、钱包或平仓记录变更，不能仅检查原账号对象。 */
+function sellContextGuard(account: PlatformAccount, buyId: string) {
+  const session = getAuthSessionVersion();
+  const scope = pmSubmitScope(account);
+  const entry = closingByBuyId.value.get(buyId);
+  return () => {
+    if (!isAuthSessionCurrent(session) || closingByBuyId.value.get(buyId) !== entry)
+      return false;
+    const active = useAccountStore().findAccount(account.accountId);
+    if (!active?.token || active.provider !== "Polymarket" || active.accountId !== account.accountId)
+      return false;
+    try { return pmSubmitScope(account) === scope && (active === account || pmSubmitScope(active) === scope); }
+    catch { return false; }
+  };
 }
 
 async function persistFilledSell(
@@ -341,8 +367,18 @@ async function persistGtcFilledSell(
   }
 }
 
+/** 仅向对应账号、钱包的父买单展示本次卖单号（提交结果未知时是原单哈希）。 */
+export function pendingPmSellId(row: OrderRow): string {
+  const entry = closingByBuyId.value.get(buyKey(row.OrderID));
+  if (!entry?.pmScope || entry.accountId !== Number(row.PlayerID)) return "";
+  const account = useAccountStore().findAccount(entry.accountId);
+  if (!account?.token || account.provider !== "Polymarket") return "";
+  try { return entry.pmScope === pmSubmitScope(account) ? entry.sellOrderId : ""; }
+  catch { return ""; }
+}
+
 export function isPmManualSellClosing(orderId: string | number | undefined): boolean {
-  return closingByBuyId.value.has(String(orderId ?? "").trim());
+  return closingByBuyId.value.has(buyKey(orderId));
 }
 
 /** 供自动卖（arb）写入平仓中会话，落库失败时可 resume */
@@ -380,7 +416,7 @@ export function canManualSellPmBuy(row: OrderRow): boolean {
 }
 
 export function isPmManualSellInFlight(orderId: string | number | undefined): boolean {
-  const id = String(orderId ?? "").trim();
+  const id = buyKey(orderId);
   return setHas(sellingOrderIds, id) || isPmManualSellClosing(id);
 }
 
@@ -392,9 +428,12 @@ async function applyFinalFilled(
   sharesWanted: number,
   partialFill: boolean,
 ): Promise<void> {
-  const orderId = String(buyRow.OrderID ?? "").trim();
-  const saved = await persistFilledSell(account, buyRow, ordersToSave);
-  if (!saved) {
+  const orderId = buyKey(buyRow.OrderID);
+  const current = sellContextGuard(account, orderId);
+  // 保存失败时按同一个父单键保留补丁，场馆返回的原始保存内容不变。
+  const parent = orderId === buyRow.OrderID ? buyRow : { ...buyRow, OrderID: orderId };
+  const saved = await persistFilledSell(account, parent, ordersToSave);
+  if (!saved || !current()) {
     // 落库失败：已 toast error + 本地乐观已平仓 + 保留 closing；勿再报成功
     return;
   }
@@ -414,9 +453,43 @@ async function applyFinalFilled(
   }
 }
 
-/**
- * 刷新后恢复：对 session 内仍「平仓中」的买单跑完终态确认。
- */
+/** 跨日或保存回执丢失时按账号查原买单，避免把本地乐观展示当作服务器已归账。 */
+async function loadSellParents(entries: [string, ClosingEntry][], visible: Map<string, OrderRow>) {
+  const store = useAccountStore();
+  const session = getAuthSessionVersion();
+  const parents = new Map(visible);
+  for (const account of store.accounts ?? []) {
+    if (!account.token || account.provider !== "Polymarket") continue;
+    const missing = entries.filter(([id, entry]) => entry.accountId === account.accountId && entry.pmScope
+      && (!visible.has(id) || entry.ordersToSave?.length)
+      && !setHas(sellingOrderIds, id) && PM_ORDER_HASH.test(id));
+    if (!missing.length) continue;
+    try {
+      const scope = pmSubmitScope(account);
+      const ids = missing.filter(([, entry]) => entry.pmScope === scope).map(([id]) => id);
+      for (const id of ids) parents.delete(id);
+      for (let start = 0; start < ids.length; start += 1000) {
+        if (!isAuthSessionCurrent(session)) return parents;
+        const requested = new Set(ids.slice(start, start + 1000));
+        const orders = await getPmSellParents(account.accountId, [...requested]);
+        const current = store.findAccount(account.accountId);
+        if (!isAuthSessionCurrent(session) || !current || pmSubmitScope(current) !== scope) return parents;
+        for (const row of orders) {
+          const id = buyKey(row.OrderID);
+          if (requested.has(id) && row.PlayerID === account.accountId && row.Type === "Polymarket"
+            && row.PmSide !== "sell" && row.PmTokenId && !row.DisplayOnly)
+            parents.set(id, row);
+        }
+      }
+    }
+    catch {
+      if (isAuthSessionCurrent(session)) scheduleResumePmManualSellClosings();
+    }
+  }
+  return parents;
+}
+
+/** 从会话或本机提交日志恢复平仓，只查询原卖单。 */
 export async function resumePmManualSellClosings(): Promise<void> {
   if (resumeInFlight)
     return;
@@ -424,10 +497,20 @@ export async function resumePmManualSellClosings(): Promise<void> {
     if (account.provider !== "Polymarket") continue;
     try {
       for (const attempt of pmAccountSubmitAttempts(account)) {
-        if (attempt.side === "SELL" && attempt.parentBuyId && !closingByBuyId.value.has(attempt.parentBuyId))
+        if (attempt.side !== "SELL" || !attempt.parentBuyId) continue;
+        // 日志早于提交回执写入。此时刷新列表不能替换前台流程正在跟踪的卖单。
+        const buyId = buyKey(attempt.parentBuyId);
+        if (setHas(sellingOrderIds, buyId)) continue;
+        const previous = closingByBuyId.value.get(buyId);
+        if (!previous)
           enterClosing(attempt.parentBuyId, attempt.acceptedOrderId || attempt.orderHash,
             { sharesWanted: Number(attempt.makerAmount) / 1e6,
               fallbackPrice: Number(attempt.takerAmount) / Number(attempt.makerAmount), account });
+        else if (!previous.pmScope && (previous.sellOrderId === attempt.orderHash || previous.sellOrderId === attempt.acceptedOrderId)) {
+          previous.pmScope = pmSubmitScope(account);
+          previous.accountId = account.accountId;
+          writeClosing(closingByBuyId.value);
+        }
       }
     } catch { /* 凭证尚未可用时不解除锁 */ }
   }
@@ -439,15 +522,19 @@ export async function resumePmManualSellClosings(): Promise<void> {
   const orderStore = useOrderStore();
   const accountStore = useAccountStore();
   try {
-    const byId = new Map<string, OrderRow>();
+    const session = getAuthSessionVersion();
+    const visible = new Map<string, OrderRow>();
     for (const rows of orderStore.orders.values()) {
       for (const row of rows)
-        byId.set(String(row.OrderID ?? ""), row);
+        if (row.Type === "Polymarket" && row.PmSide !== "sell" && !row.DisplayOnly)
+          visible.set(buyKey(row.OrderID), row);
     }
+    const byId = await loadSellParents(entries, visible);
 
     for (const [buyId, entry] of entries) {
+      if (!isAuthSessionCurrent(session)) return;
       // 正在卖出流程中：勿并发 resume
-      if (setHas(sellingOrderIds, buyId))
+      if (setHas(sellingOrderIds, buyId) || closingByBuyId.value.get(buyId) !== entry)
         continue;
 
       const row = byId.get(buyId);
@@ -461,65 +548,62 @@ export async function resumePmManualSellClosings(): Promise<void> {
       }
       const account = accountStore.findAccount(Number(row.PlayerID));
       if (!account?.token || account.provider !== "Polymarket") continue;
+      const current = sellContextGuard(account, buyId);
       if (!entry.pmScope) {
-        const original = pmAccountSubmitAttempts(account).find(attempt => attempt.parentBuyId === buyId
+        const original = pmAccountSubmitAttempts(account).find(attempt => buyKey(attempt.parentBuyId) === buyId
           && (attempt.orderHash === entry.sellOrderId || attempt.acceptedOrderId === entry.sellOrderId));
         if (!original) {
-          const version = getAuthSessionVersion();
-          const scope = pmSubmitScope(account);
           let snapshot;
           try { snapshot = validatePmSubmission(await getPmSubmission(account.accountId, buyId), buyId, account.accountId); }
           catch { continue; }
-          if (!isAuthSessionCurrent(version) || scope !== pmSubmitScope(account)
-            || !snapshot?.makerAddress || snapshot.makerAddress !== pmSubmitMaker(account)) continue;
+          if (!current() || !snapshot?.makerAddress || snapshot.makerAddress !== pmSubmitMaker(account)) continue;
         }
         entry.pmScope = pmSubmitScope(account);
         entry.accountId = account.accountId;
         writeClosing(closingByBuyId.value);
       }
       if (entry.pmScope !== pmSubmitScope(account) || entry.accountId !== account.accountId) continue;
-      const sessionVersion = getAuthSessionVersion();
-      // 乐观展示不能视为已落库：优先重放原补丁，避免再次计提盈亏。
-      if (entry.ordersToSave?.length) {
-        if (await persistFilledSell(account, row, entry.ordersToSave) && isAuthSessionCurrent(sessionVersion)) {
+      // 旧版会话可能只有本地展示，不能据此丢弃待保存的补丁。
+      const optimistic = entry.ordersToSave?.length && visible.get(buyId) === row;
+      if (!optimistic) {
+        const accountedSell = String(row.PmLastSellOrderId ?? "").toLowerCase() === entry.sellOrderId.toLowerCase()
+          || row.PositionEvents?.sells?.some(event => String(event.id).toLowerCase() === entry.sellOrderId.toLowerCase());
+        if (accountedSell) {
           clearClosing(buyId);
-          try { await orderStore.fetchOrders(); } catch { /* 下次刷新 */ }
-        } else scheduleResumePmManualSellClosings();
-        continue;
+          continue;
+        }
+        // 父单被其它卖出关闭不能证明本次卖单已归账，保留资产锁。
+        if (String(row.PmSellState ?? "").toLowerCase() === "closed"
+          || resolvePmRemainingShares(row) <= 0.0001) continue;
       }
-      const accountedSell = String(row.PmLastSellOrderId ?? "").toLowerCase() === entry.sellOrderId.toLowerCase()
-        || row.PositionEvents?.sells?.some(event => String(event.id).toLowerCase() === entry.sellOrderId.toLowerCase());
-      if (accountedSell) {
-        clearClosing(buyId);
-        continue;
-      }
-      // 父单被其它卖出关闭不能证明本次卖单已归账，保留资产锁。
-      if (String(row.PmSellState ?? "").toLowerCase() === "closed"
-        || resolvePmRemainingShares(row) <= 0.0001) {
-        continue;
-      }
-
       addId(sellingOrderIds, buyId);
       try {
-        const final = await awaitPolymarketManualSellFinalOutcome({
-          account,
-          buyRow: row,
-          sellOrderId: entry.sellOrderId,
-          fallbackPrice: entry.fallbackPrice,
-          sharesWanted: entry.sharesWanted,
-        });
-        if (!isAuthSessionCurrent(sessionVersion) || entry.pmScope !== pmSubmitScope(account)) continue;
+        const final = entry.ordersToSave?.length
+          ? { outcome: "filled" as const, ordersToSave: entry.ordersToSave }
+          : await awaitPolymarketManualSellFinalOutcome({
+            account,
+            buyRow: row,
+            sellOrderId: entry.sellOrderId,
+            fallbackPrice: entry.fallbackPrice,
+            sharesWanted: entry.sharesWanted,
+          });
+        if (!current()) continue;
         if (final.outcome === "filled") {
-          const saved = await persistFilledSell(account, row, final.ordersToSave);
-          if (saved) {
-            clearClosing(buyId);
-            try {
-              await orderStore.fetchOrders();
-            }
-            catch { /* ignore */ }
+          // 后台恢复每轮仅写一次。超时要先核对服务端记录，不能用乐观展示判定已归账。
+          const orders = final.ordersToSave;
+          if (!entry.ordersToSave?.length) {
+            entry.ordersToSave = orders;
+            writeClosing(closingByBuyId.value);
           }
-          else scheduleResumePmManualSellClosings();
-          // 落库失败：保留 closing 下次再试
+          if (row.PmGtcExecutionId) {
+            const gtc = await import("@/orderModes/gtc/ordersApi");
+            if (!current()) continue;
+            await gtc.saveOrders(account, orders.map(order => ({ ...order, pmGtcExecutionId: row.PmGtcExecutionId })));
+          }
+          else await saveOrders(account, orders);
+          if (!current()) continue;
+          clearClosing(buyId);
+          try { await orderStore.fetchOrders(orderStore.orderDate); } catch { /* 下次刷新 */ }
         }
         else if (final.outcome === "unfilled") {
           clearClosing(buyId);
@@ -530,7 +614,8 @@ export async function resumePmManualSellClosings(): Promise<void> {
         }
       }
       catch {
-        // 网络/异常：保留平仓中，下次 fetchOrders 再试（勿清会话以免双卖）
+        // 只续查原卖单，不重新提交。
+        scheduleResumePmManualSellClosings();
       }
       finally {
         removeId(sellingOrderIds, buyId);
@@ -543,7 +628,7 @@ export async function resumePmManualSellClosings(): Promise<void> {
 }
 
 export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> {
-  const orderId = String(row.OrderID ?? "").trim();
+  const orderId = buyKey(row.OrderID);
   if (!orderId || !canManualSellPmBuy(row))
     return false;
   if (setHas(sellingOrderIds, orderId))
@@ -551,6 +636,12 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
 
   addId(sellingOrderIds, orderId);
   try {
+    const account = useAccountStore().findAccount(Number(row.PlayerID));
+    if (!account?.token || account.provider !== "Polymarket") {
+      ElMessage.error("找不到对应 Polymarket 账号");
+      return false;
+    }
+    let current = sellContextGuard(account, orderId);
     const shares = resolvePmRemainingShares(row);
     const sharesText = formatPolymarketApiDecimal(shares);
     const { ElMessageBox } = await import("element-plus");
@@ -565,15 +656,10 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
       return false;
     }
 
-    const accountStore = useAccountStore();
-    const account = accountStore.findAccount(Number(row.PlayerID));
-    if (!account?.token) {
-      ElMessage.error("找不到对应 Polymarket 账号");
+    if (!current() || !canManualSellPmBuy(row)) {
+      ElMessage.warning("账号、钱包或订单状态已变化，本次未提交卖出");
       return false;
     }
-    const sessionVersion = getAuthSessionVersion();
-    const scope = pmSubmitScope(account);
-    const current = () => isAuthSessionCurrent(sessionVersion) && scope === pmSubmitScope(account);
 
     const result = await sellPolymarketBuyPosition({
       account,
@@ -585,6 +671,7 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
           sharesWanted: info.sharesWanted,
           account,
         });
+        current = sellContextGuard(account, orderId);
       },
     });
     if (!current()) return false;
@@ -608,6 +695,8 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
     }
 
     if (result.pending && result.sellOrderId) {
+      if (!closingByBuyId.value.has(orderId))
+        enterClosing(orderId, result.sellOrderId, { sharesWanted: shares, account });
       ElMessage.warning(result.error ?? "卖单仍待场馆确认，已保持平仓中");
       scheduleResumePmManualSellClosings();
       return false;
@@ -621,6 +710,7 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
         sharesWanted: closing?.sharesWanted ?? shares,
         account,
       });
+      const stillClosing = sellContextGuard(account, orderId);
       const final = await awaitPolymarketManualSellFinalOutcome({
         account,
         buyRow: row,
@@ -628,6 +718,7 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
         fallbackPrice: closing?.fallbackPrice,
         sharesWanted: closing?.sharesWanted ?? shares,
       });
+      if (!stillClosing()) return false;
       if (final.outcome === "filled") {
         await applyFinalFilled(
           row,
@@ -658,6 +749,8 @@ export async function confirmAndSellPmBuyOrder(row: OrderRow): Promise<boolean> 
     const closing = closingByBuyId.value.get(orderId);
     if (!closing?.sellOrderId)
       clearClosing(orderId);
+    else
+      scheduleResumePmManualSellClosings();
     ElMessage.error(err instanceof Error ? err.message : String(err));
     return false;
   }

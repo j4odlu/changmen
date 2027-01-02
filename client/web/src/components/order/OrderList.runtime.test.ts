@@ -30,7 +30,7 @@ import * as pmWs from "@changmen/venue-browser/polymarket/ws";
 const api = vi.hoisted(() => ({ pmSell: vi.fn(), pfSell: vi.fn(), confirm: vi.fn() }));
 const flags = reactive({ pmBusy: false, pfBusy: false, pmClosing: false });
 vi.mock("@/stores/account/pmManualSell", () => ({ canManualSellPmBuy: () => true, confirmAndSellPmBuyOrder: api.pmSell,
-  isPmManualSellClosing: () => flags.pmClosing, isPmManualSellInFlight: () => flags.pmBusy }));
+  pendingPmSellId: () => flags.pmClosing ? "sell-one" : "", isPmManualSellClosing: () => flags.pmClosing, isPmManualSellInFlight: () => flags.pmBusy }));
 vi.mock("@/stores/account/pfManualSell", () => ({ canManualSellPfBuy: () => true, confirmAndSellPfBuyOrder: api.pfSell,
   isPfManualSellInFlight: () => flags.pfBusy }));
 vi.mock("element-plus", () => ({ ElMessageBox: { confirm: api.confirm }, ElMessage: { success: vi.fn(), error: vi.fn() },
@@ -146,6 +146,7 @@ it("preserves permission changes, in-flight state and PM sell delegation in the 
   (button.props.onClick as () => void)();
   expect(api.pmSell).toHaveBeenCalledExactlyOnceWith(row);
   flags.pmBusy = true; flags.pmClosing = true; await nextTick();
+  expect(text(find(root, "order__pending-sell")!)).toContain("sell-one");
   expect(text(find(root, "order__sell-btn")!)).toBe("卖出中…");
   expect(find(root, "order__sell-btn")!.props.disabled).toBe(true); expect(find(root, "PmClosing")).toBeDefined();
   row.DisplayOnly = true; await nextTick();

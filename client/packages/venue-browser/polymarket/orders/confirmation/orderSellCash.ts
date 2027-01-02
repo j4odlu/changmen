@@ -16,6 +16,7 @@ export async function readPolymarketSellCash(account: PlatformAccount, orderId: 
   if (!wallet) return null;
   const fills = new Map<string, { tx: string; shares: number }>();
   const times: number[] = [];
+  let allTimed = true;
   for (const trade of evidence.trades) {
     const status = String(trade.status).trim().toUpperCase();
     if (/^(TRADE_STATUS_)?FAILED$/.test(status)) continue;
@@ -30,18 +31,28 @@ export async function readPolymarketSellCash(account: PlatformAccount, orderId: 
     fills.set(id, { tx, shares });
     const time = Number(trade.match_time);
     if (Number.isFinite(time) && time > 0) times.push(time > 1e12 ? time / 1000 : time);
+    else allTimed = false;
   }
   if (!fills.size) return null;
-  const activity = await fetchPolymarketUserActivityTrades(wallet, { side: "SELL",
-    startSec: times.length ? Math.max(0, Math.floor(Math.min(...times)) - 120) : undefined });
   const transactions = [...new Set([...fills.values()].map(fill => fill.tx))];
   const filters = { proxyWallet: wallet, conditionId: evidence.order.market, tokenId: evidence.order.asset_id };
-  const total = matchPolymarketActivityCashByTxHashes(activity, transactions, filters, "SELL");
+  // 旧卖单到今天可能已有数千条新流水，先查成交附近，避免新流水占满分页。
+  const startSec = allTimed ? Math.max(0, Math.floor(Math.min(...times)) - 120) : undefined;
+  const endSec = allTimed ? Math.ceil(Math.max(...times)) + 3600 : undefined;
+  const historical = endSec !== undefined && endSec < Date.now() / 1000;
+  let activity = await fetchPolymarketUserActivityTrades(wallet, { side: "SELL", startSec, ...(historical ? { endSec } : {}) });
+  let total = matchPolymarketActivityCashByTxHashes(activity, transactions, filters, "SELL");
+  if (!total && historical) {
+    // 结算延迟超过窗口时沿用原范围，仍要求每笔交易哈希与份数完整匹配。
+    activity = await fetchPolymarketUserActivityTrades(wallet, { side: "SELL", startSec });
+    total = matchPolymarketActivityCashByTxHashes(activity, transactions, filters, "SELL");
+  }
   if (!total) return null;
   for (const tx of transactions) {
     const shares = [...fills.values()].filter(fill => fill.tx === tx).reduce((sum, fill) => sum + fill.shares, 0);
     const cash = matchPolymarketActivityCashByTxHashes(activity, [tx], filters, "SELL");
     if (!cash || Math.abs(cash.shares - shares) > .000001) return null;
   }
-  return { sharesSold: evidence.shares, proceedsUsdc: total.usdcSize, fillPrice: total.matchPrice };
+  return { sharesSold: evidence.shares, proceedsUsdc: total.usdcSize, fillPrice: total.matchPrice,
+    ...(times.length ? { matchedAt: Math.round(Math.min(...times) * 1000) } : {}) };
 }

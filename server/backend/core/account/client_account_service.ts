@@ -9,6 +9,7 @@ type AccountTransaction = (userId: unknown, accounts: unknown[], prepare: (snaps
 type AccountMutation = (userId: unknown, ids: number[], transform: (snapshot: AccountSnapshot) => Promise<AccountRow[]>) => Promise<unknown>;
 
 import { isVenueAccountKeyUniqueViolation, VenueAccountKeyConflictError } from "@changmen/db/venue_account_key.js";
+import * as sb from "@changmen/db";
 import { normalizeAccountMultiplyField, preserveStoredAccountMultiply } from "@changmen/shared/account_multiply";
 import { canCreateLossRecord, isValidLossAmount, lossRecordRestrictionMessage } from "@changmen/shared/money_log_config";
 import { saveObservationBatch } from "../admin_tools/order_observation.js";
@@ -209,6 +210,30 @@ async function handleGetPlayerOrder(body: AccountServiceBody, userId: unknown): 
   const owned = await assertPlayerOwnedByUser(playerId, userId);
   if (!owned.ok)
     return owned;
+  // 跨日平仓恢复只读取本账号指定的 PM 买单，不展开历史订单或资金流水。
+  if (body.pmSellParentIds !== undefined) {
+    let ids = body.pmSellParentIds;
+    // Web 端以表单发送，数组编码为 JSON 字符串。
+    if (typeof ids === "string") {
+      try { ids = JSON.parse(ids); }
+      catch { return { ok: false, msg: "PM 平仓原买单查询参数无效" }; }
+    }
+    if (owned.player?.provider !== "Polymarket" || !Array.isArray(ids) || !ids.length || ids.length > 1000
+      || ids.some(id => typeof id !== "string" || !/^0x[0-9a-f]{64}$/i.test(id)))
+      return { ok: false, msg: "PM 平仓原买单查询参数无效" };
+    const wanted = new Set(ids.map(id => id.toLowerCase()));
+    const accountId = owned.player.id;
+    try {
+      const rows: AccountRow[] = await sb.fetchOrdersByPlayerOrderIdsStrict(accountId, userId, [...wanted]);
+      const orders = rows.filter(row => row.provider === "Polymarket" && Number(row.player_id) === accountId && row.user_id === userId
+        && wanted.has(String(row.order_id).toLowerCase())).map(orderStore.toClientOrder)
+        .filter(order => order.PmSide !== "sell");
+      return { ok: true, info: { logs: [], orders } };
+    }
+    catch {
+      return { ok: false, msg: "PM 平仓原买单读取失败" };
+    }
+  }
   // [changmen 扩展] 独立 RAY 原单恢复，不取流水或侧栏日期，不改变旧请求语义。
   if (body.rayMonitorOnly === true) {
     try {

@@ -40,11 +40,11 @@ function diagnostic(error: unknown): string {
   return error instanceof Error ? error.message.slice(0, 180) : "PM 查询失败";
 }
 
-/** 查询错误保留为错误，不能用空数组伪造「无成交」。两个通道并行。 */
+/** 买单并行复核原单，卖单只查精确成交。查询错误不能视为「无成交」。 */
 async function readEvidence(account: PlatformAccount, id: string, side: "BUY" | "SELL", lookbackMs: number, deadline: number) {
   const startedAt = Date.now();
   const [order, trade] = await Promise.allSettled([
-    bounded(() => fetchPolymarketOrderRow(account, id), deadline),
+    side === "SELL" ? null : bounded(() => fetchPolymarketOrderRow(account, id), deadline),
     bounded(() => fetchPolymarketConfirmedTradeForOrder(account, id, lookbackMs, side, true, side === "BUY"), deadline),
   ]);
   const row = order.status === "fulfilled" ? order.value : null;
@@ -52,7 +52,7 @@ async function readEvidence(account: PlatformAccount, id: string, side: "BUY" | 
   const orderError = order.status === "rejected" ? polymarketReadErrorDetails(order.reason) : undefined;
   const tradeError = trade.status === "rejected" ? polymarketReadErrorDetails(trade.reason) : undefined;
   tracePolymarketOrder(account.accountId, id, "lookup", { startedAt,
-    orderRead: order.status === "rejected" ? "error" : row ? "found" : "empty",
+    orderRead: side === "SELL" ? undefined : order.status === "rejected" ? "error" : row ? "found" : "empty",
     tradeRead: trade.status === "rejected" ? "error" : fill ? "found" : "empty",
     status: fill?.status ?? row?.status,
     orderHttpStatus: orderError?.upstreamStatus, tradeHttpStatus: tradeError?.upstreamStatus,

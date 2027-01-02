@@ -20,9 +20,11 @@ import { resolvePmOrderSubmitHttpMode } from "../pmOrderSubmitMode";
 import { getPolymarketOrderClientRuntime, polymarketSigningGeneration } from "./client/pmOrderClientCache";
 import { polymarketMarketOrderOptions } from "../pmMarketOrderOptions";
 import { currentPmTick } from "../pmTickState";
-import { guardedPmSubmit, PmSubmitUnknownError, finishPmSubmitAttempt } from "./recovery/pmSubmitJournal";
-import { pmSubmitAttemptForOrder, pmNormalizedSubmitEvidence } from "./recovery/pmSubmitJournal";
-import { recoverPmUnknownSubmission } from "./recovery/pmUnknownSubmitRecovery";
+import {
+  acceptPmSubmitAttempt, finishPmSubmitAttempt, guardedPmSubmit, pmNormalizedSubmitEvidence,
+  pmSubmitAttemptForOrder, PmSubmitUnknownError,
+} from "./recovery/pmSubmitJournal";
+import { polymarketBaseUnitAmount } from "@changmen/shared/pm_amounts";
 import { markPolymarketChangmenOrder } from "../orders/positions/pmOrigin";
 import {
   hasOpenPolymarketPosition,
@@ -39,25 +41,15 @@ import {
   buildPolymarketWatchTimeoutMs,
   fetchPolymarketMarketSecondsDelay,
 } from "../orders/confirmation/marketDelay";
-import { settlePolymarketDelayedOrder } from "../fok/orderSettlement";
 import { parsePolymarketSellOrderFill, polymarketShareCount } from "../orders/history/orderTradeAmounts";
-import { POLYMARKET_SELL_FILL_RETRY_OPTS, resolvePolymarketSellFillWithRetry } from "../orders/confirmation/fillResolution";
-import { readPolymarketSellCash } from "../orders/confirmation/orderSellCash";
-import {
-  fetchPolymarketOrderRow,
-  interpretPolymarketOrderRow,
-  POLYMARKET_DELAYED_TRADE_CONFIRM_OPTS,
-} from "../orders/facts/orderStatus";
+import { readPolymarketSellCash, type PolymarketSellCash } from "../orders/confirmation/orderSellCash";
+import type { PolymarketOrderRow } from "../orders/facts/orderTypes";
 import {
   isPolymarketPriceOnTick,
   type PolymarketTickSize,
 } from "../pmTickPrice";
 import { polymarketCnyFromUsdt } from "./preflight/pmStake";
-import {
-  awaitPolymarketSettlementJob,
-  startPolymarketSettlementJob,
-} from "../fok/settlementJob";
-import { registerPolymarketOrderWatch } from "../realtime/userWs";
+import { clearPolymarketOrderWatch, readPolymarketOrderWatch, registerPolymarketOrderWatch } from "../realtime/userWs";
 
 type Hex = `0x${string}`;
 
@@ -356,19 +348,16 @@ function normalizeManualSellBuy(buyRow: OrderRowLike | VenueOrder): VenueOrder {
     : venueOrderFromOrderRow(buyRow);
 }
 
-async function buildFilledOutcome(params: {
+function buildFilledOutcome(params: {
   account: PlatformAccount;
   buy: VenueOrder;
   sellOrderId: string;
-  sharesSold: number;
+  cash: PolymarketSellCash;
   fallbackPrice: number;
   sharesWanted: number;
   submittedAt?: number;
-}): Promise<PolymarketManualSellFinalOutcome> {
-  // POST 与 trades 的名义金额不作为净回款，索引滞后时继续核对同一卖单。
-  const cash = await readPolymarketSellCash(params.account, params.sellOrderId, params.sharesSold,
-    params.buy.pmTokenId, params.buy.pmConditionId).catch(() => null);
-  if (!cash) return { outcome: "pending", sellOrderId: params.sellOrderId, reason: "卖单已成交，扣费后净回款仍待场馆确认" };
+}): PolymarketManualSellFinalOutcome {
+  const cash = params.cash;
   const { sharesSold, proceedsUsdc } = cash;
   const fillPriceRaw = cash.fillPrice;
   const fillPrice = fillPriceRaw > 0 && fillPriceRaw < 1
@@ -395,10 +384,20 @@ async function buildFilledOutcome(params: {
   };
 }
 
-/**
- * 按卖单号确认状态。只有明确 canceled/expired 才是 unfilled；
- * 本地轮询截止仍模糊时返回 pending，调用方必须继续锁定卖出入口。
- */
+function sellSignal(id: string, row?: PolymarketOrderRow | null) {
+  // WS 事件由账号 + orderId 的 watch 分发，旧记录还可能携带显式的原单号。
+  if (!row || row.id && row.id.trim().toLowerCase() !== id.toLowerCase()) return null;
+  const status = String(row.status ?? "").trim().toUpperCase();
+  const canceled = /^(CANCELED|CANCELLED|CANCELED_MARKET_RESOLVED|EXPIRED)$/.test(status);
+  const shares = polymarketShareCount(row.size_matched);
+  return {
+    shares, matched: shares > 0 || status === "MATCHED",
+    canceledEmpty: canceled && /^0+(?:\.0+)?$/.test(String(row.size_matched ?? "").trim()),
+    canceledShares: canceled ? shares : 0,
+  };
+}
+
+/** 卖单按成交和净回款归账。日志与 WS 只用于约束数量、识别明确取消，查不到成交时继续锁定。 */
 export async function awaitPolymarketManualSellFinalOutcome(params: {
   account: PlatformAccount;
   buyRow: OrderRowLike | VenueOrder;
@@ -412,156 +411,91 @@ export async function awaitPolymarketManualSellFinalOutcome(params: {
   fallbackPrice?: number;
   sharesWanted?: number;
 }): Promise<PolymarketManualSellFinalOutcome> {
-  const attempt = pmSubmitAttemptForOrder(params.account, params.sellOrderId);
-  let recoveredEvidence = pmNormalizedSubmitEvidence(attempt);
-  if (attempt && !params.postResponse && (["dispatching", "submit_unknown"].includes(attempt.state) || !recoveredEvidence)) {
-    const recovered = await recoverPmUnknownSubmission(params.account, params.sellOrderId, "SELL", attempt.submittedAt);
-    if (!recovered)
-      return { outcome: "pending", sellOrderId: params.sellOrderId, reason: "卖出提交结果不确定，继续核对原单" };
-    recoveredEvidence = recovered;
-  }
+  const { account } = params;
   const sellOrderId = String(params.sellOrderId ?? "").trim();
+  if (!sellOrderId) return { outcome: "unfilled", sellOrderId: "", reason: "缺少卖单号" };
   const buy = normalizeManualSellBuy(params.buyRow);
+  const remaining = resolvePmRemainingShares(buy);
   const sharesWanted = params.sharesWanted && params.sharesWanted > 0
-    ? params.sharesWanted
-    : (resolvePmRemainingShares(buy) > 0.0001
-      ? resolvePmRemainingShares(buy)
-      : resolvePmFillShares(buy));
-  const fallbackPrice = Number(params.fallbackPrice) || 0;
-
-  if (!sellOrderId) {
-    return { outcome: "unfilled", sellOrderId: "", reason: "缺少卖单号" };
-  }
-
+    ? params.sharesWanted : remaining || resolvePmFillShares(buy);
+  const attempt = pmSubmitAttemptForOrder(account, sellOrderId);
+  const pending = (reason: string): PolymarketManualSellFinalOutcome => ({ outcome: "pending", sellOrderId, reason });
+  if (attempt && (attempt.side !== "SELL"
+    || attempt.parentBuyId && buy.orderId && attempt.parentBuyId.toLowerCase() !== buy.orderId.toLowerCase()
+    || attempt.tokenId && buy.pmTokenId && attempt.tokenId !== buy.pmTokenId))
+    return pending("卖单与原买单不一致，等待核对");
+  const accountId = account.accountId, token = account.token, gateway = account.gateway;
+  const current = () => account.accountId === accountId && account.token === token && account.gateway === gateway;
   const fromPost = parsePolymarketSellOrderFill(params.postResponse);
-  if (fromPost.sharesSold > 0 && fromPost.proceedsUsdc > 0) {
-    return buildFilledOutcome({
-      account: params.account,
-      buy,
-      sellOrderId,
-      sharesSold: fromPost.sharesSold,
-      submittedAt: attempt?.submittedAt,
-      fallbackPrice,
-      sharesWanted,
-    });
+  const saved = sellSignal(sellOrderId, pmNormalizedSubmitEvidence(attempt)?.row);
+  const submitted = polymarketBaseUnitAmount(attempt?.makerAmount);
+  // FOK 以签名份数为准。旧会话可能只存了买单的剩余份数，SDK 卖出时向下截到两位。
+  const expected = submitted || Math.floor(sharesWanted * 100 + 1e-8) / 100;
+  const conditionId = buy.pmConditionId?.trim() || "";
+  const postMatched = fromPost.sharesSold > 0 || fromPost.proceedsUsdc > 0
+    || /^matched$/i.test(String(params.postResponse?.status ?? "").trim());
+  const delayed = !!params.postResponse && !postMatched;
+  let poll: ReturnType<typeof buildPolymarketDelayedPollOpts> | undefined;
+  if (delayed) {
+    const delay = conditionId ? await fetchPolymarketMarketSecondsDelay(conditionId) : null;
+    const seconds = delay?.fromMarket ? delay.secondsDelay : UNKNOWN_SPORTS_SECONDS_DELAY;
+    poll = buildPolymarketDelayedPollOpts(seconds);
+    if (conditionId && current()) {
+      registerPolymarketOrderWatch(account, sellOrderId, {
+        conditionId, submittedOrderType: "FOK", timeoutMs: buildPolymarketWatchTimeoutMs(seconds),
+      });
+    }
   }
-
-  // 已确认撮合的原卖单无需重新等待实时推送。日志份数只作下限，仍查原单、完整成交及净回款。
-  const recoveredShares = polymarketShareCount(recoveredEvidence?.row?.size_matched);
-  if (!params.postResponse && attempt?.side === "SELL" && recoveredShares > 0
-    && recoveredEvidence?.row?.id?.toLowerCase() === sellOrderId.toLowerCase()
-    && interpretPolymarketOrderRow(recoveredEvidence.row) === "matched") {
-    // 本轮只查一次，证据未齐交由 closing 定时续查，避免阻塞同批其它旧卖单。
-    const fill = await resolvePolymarketSellFillWithRetry(params.account, sellOrderId, undefined,
-      { orderRow: recoveredEvidence.row, maxRetries: 1 });
-    if (!(fill.sharesSold > 0 && fill.proceedsUsdc > 0))
-      return { outcome: "pending", sellOrderId, reason: "卖单已有成交证据，完整成交金额仍待场馆确认" };
-    return buildFilledOutcome({
-      account: params.account, buy, sellOrderId, sharesSold: fill.sharesSold,
-      submittedAt: attempt.submittedAt, fallbackPrice, sharesWanted,
-    });
+  // 只在刚提交的 delayed 窗口内短轮询。跨日恢复每轮查一次，避免阻塞同批其它原单。
+  for (let i = 0; ; i++) {
+    if (!current()) return pending("PM 账号已改变，等待原账号核对");
+    const watch = readPolymarketOrderWatch(sellOrderId, account);
+    const observed = sellSignal(sellOrderId, watch?.row);
+    const known = Math.max(fromPost.sharesSold, saved?.shares ?? 0, observed?.shares ?? 0);
+    // 已明确取消剩余部分时才允许少于委托量。单条 WS 成交或半页索引不能当成完整卖出。
+    const partial = observed?.canceledShares || saved?.canceledShares || 0;
+    const minimum = Math.max(known, partial || expected);
+    const cash = await readPolymarketSellCash(account, sellOrderId, minimum, buy.pmTokenId, conditionId || undefined)
+      .catch(() => null);
+    if (!current()) return pending("PM 账号已改变，等待原账号核对");
+    // 丢失回执或刷新后可能没有 watch。重放原单的 WS 通知，空成交列表本身不能证明撤单。
+    if (cash === "empty" && !params.postResponse && !watch && !saved?.matched && attempt?.sellRecovery === "trades") {
+      registerPolymarketOrderWatch(account, sellOrderId, { conditionId, submittedOrderType: "FOK" });
+    }
+    // 查分页和回款时可能刚收到更晚的成交，不能沿用旧的零成交取消信号解锁。
+    const latest = readPolymarketOrderWatch(sellOrderId, account);
+    const recent = sellSignal(sellOrderId, latest?.row);
+    const matched = postMatched || saved?.matched || observed?.matched || recent?.matched
+      || watch?.outcome === "matched" || latest?.outcome === "matched";
+    if (cash && cash !== "empty") {
+      const upper = partial || submitted || sharesWanted;
+      if (cash.sharesSold + .000001 < Math.max(minimum, recent?.shares ?? 0)
+        || upper > 0 && cash.sharesSold > upper + .000001
+        || remaining > 0 && cash.sharesSold > remaining + .000001)
+        return pending("卖单成交份数与原单不一致，等待核对");
+      if (attempt && (attempt.state !== "accepted" || !saved)) {
+        try {
+          acceptPmSubmitAttempt(account, sellOrderId, sellOrderId, {
+            quantityUnit: "shares", row: { id: sellOrderId, status: partial ? "CANCELED" : "MATCHED", size_matched: String(cash.sharesSold) },
+            trade: { size: String(cash.sharesSold), price: String(cash.fillPrice) },
+          });
+        } catch { /* 仍由入账完成后清理提交锁 */ }
+      }
+      if (poll || latest || attempt?.sellRecovery === "trades") clearPolymarketOrderWatch(sellOrderId);
+      return buildFilledOutcome({ account, buy, sellOrderId, cash, sharesWanted,
+        submittedAt: attempt?.submittedAt, fallbackPrice: Number(params.fallbackPrice) || 0 });
+    }
+    if (cash === "empty" && !matched && (recent?.canceledEmpty || saved?.canceledEmpty)) {
+      if (poll || latest) clearPolymarketOrderWatch(sellOrderId);
+      return { outcome: "unfilled", sellOrderId, reason: "卖单未成交（FOK 已取消）" };
+    }
+    if (!poll || i >= poll.maxAttempts)
+      return pending(matched ? "卖单成交及扣费后净回款仍待场馆确认" : "卖单结果仍待场馆确认");
+    await new Promise<void>(resolve => setTimeout(resolve, i === 0 ? poll.initialDelayMs : poll.intervalMs));
   }
-
-  const conditionId = String(buy.pmConditionId ?? "").trim();
-  const delayInfo = conditionId
-    ? await fetchPolymarketMarketSecondsDelay(conditionId)
-    : { secondsDelay: UNKNOWN_SPORTS_SECONDS_DELAY, takerOrderDelayEnabled: false, fromMarket: false };
-  const sd = delayInfo.fromMarket ? delayInfo.secondsDelay : UNKNOWN_SPORTS_SECONDS_DELAY;
-  const poll = buildPolymarketDelayedPollOpts(sd);
-  const watchTimeoutMs = buildPolymarketWatchTimeoutMs(sd);
-  if (conditionId) {
-    registerPolymarketOrderWatch(params.account, sellOrderId, {
-      conditionId,
-      timeoutMs: watchTimeoutMs,
-    });
-  }
-
-  const tradeConfirm = {
-    ...POLYMARKET_DELAYED_TRADE_CONFIRM_OPTS,
-    maxRetries: Math.max(
-      POLYMARKET_DELAYED_TRADE_CONFIRM_OPTS.maxRetries,
-      poll.maxAttempts,
-    ),
-  };
-  startPolymarketSettlementJob(params.account, sellOrderId, {
-    side: "SELL",
-    poll,
-    tradeConfirm,
-    conditionId: conditionId || undefined,
-  });
-
-  let settled = await awaitPolymarketSettlementJob(params.account, sellOrderId)
-    ?? await settlePolymarketDelayedOrder(params.account, sellOrderId, {
-      side: "SELL",
-      poll,
-      tradeConfirm,
-    });
-  if (interpretPolymarketOrderRow(recoveredEvidence?.row) === "matched"
-    && interpretPolymarketOrderRow(settled.row) !== "matched")
-    settled = { outcome: "matched", row: recoveredEvidence!.row };
-
-  if (
-    settled.outcome === "unfilled"
-    && interpretPolymarketOrderRow(settled.row) === "unfilled"
-  ) {
-    return {
-      outcome: "unfilled",
-      sellOrderId,
-      reason: "卖单未成交（FOK 已取消）",
-    };
-  }
-
-  const resolved = await resolvePolymarketSellFillWithRetry(
-    params.account,
-    sellOrderId,
-    params.postResponse,
-    {
-      lookbackMs: POLYMARKET_SELL_FILL_RETRY_OPTS.lookbackMs,
-      retryMs: POLYMARKET_SELL_FILL_RETRY_OPTS.retryMs,
-      maxRetries: Math.max(6, Math.ceil(poll.maxAttempts / 2)),
-      orderRow: settled.row,
-    },
-  );
-
-  if (resolved.sharesSold > 0 && resolved.proceedsUsdc > 0) {
-    return buildFilledOutcome({
-      account: params.account,
-      buy,
-      sellOrderId,
-      sharesSold: resolved.sharesSold,
-      submittedAt: attempt?.submittedAt,
-      fallbackPrice,
-      sharesWanted,
-    });
-  }
-
-  // Missing actual cash must not become an estimated profit or release the sell lock.
-  const lastRow = settled.row ?? await fetchPolymarketOrderRow(params.account, sellOrderId);
-  const lastState = interpretPolymarketOrderRow(lastRow);
-  if (lastState === "matched" || settled.outcome === "matched"
-    || polymarketShareCount(lastRow?.size_matched) > 0 || resolved.sharesSold > 0) {
-    return { outcome: "pending", sellOrderId, reason: "卖单已有成交证据，完整成交金额仍待场馆确认" };
-  }
-  if (lastState === "unfilled") {
-    return {
-      outcome: "unfilled",
-      sellOrderId,
-      reason: "卖单未成交（FOK 已取消）",
-    };
-  }
-
-  // 截止仍模糊且无 matched 证据：保持待确认，绝不能重新开放卖出造成双卖。
-  return {
-    outcome: "pending",
-    sellOrderId,
-    reason: "卖单结果仍待场馆确认",
-  };
 }
 
-/**
- * [changmen 扩展] 手动卖 delayed：与买单对齐——按 conditionId 拉 `sd`、
- * User WS watch + settlement job（SELL），再补齐 shares/USDC。
- */
+/** 通过卖单 ID 核对 delayed 成交及净回款，与手动卖单使用同一条查询路径。 */
 export async function confirmPolymarketManualSellDelayedFill(params: {
   account: PlatformAccount;
   sellOrderId: string;
@@ -757,6 +691,9 @@ export async function sellPolymarketBuyPosition(params: {
   }
   catch (err) {
     if (err instanceof PmSubmitUnknownError) {
+      // 同资产的旧锁能阻止重复卖出，但不能把旧单号交给新会话重试入账。
+      if (err.attempt.sellRecovery !== "trades")
+        return { ok: false, error: "该资产有旧卖单尚未核实，已阻止重复卖出，请核对原卖单" };
       if (err.attempt.parentBuyId !== String(buy.orderId))
         return { ok: false, error: "同资产的另一张买单仍在平仓确认中，请等待原单完成", unfilled: true };
       const lookupId = err.attempt.acceptedOrderId || err.attempt.orderHash;

@@ -15,10 +15,9 @@ vi.mock("@changmen/venue-browser/polymarket/orders/confirmation/marketDelay", ()
   UNKNOWN_SPORTS_SECONDS_DELAY: 0, fetchPolymarketMarketSecondsDelay: async () => ({ secondsDelay: 0, fromMarket: true }),
   buildPolymarketDelayedPollOpts: () => ({ initialDelayMs: 0, intervalMs: 1, maxAttempts: 2 }), buildPolymarketWatchTimeoutMs: () => 1000,
 }));
-vi.mock("@changmen/venue-browser/polymarket/fok/settlementJob", () => ({ startPolymarketSettlementJob: vi.fn(),
-  awaitPolymarketSettlementJob: async () => ({ outcome: "matched", row: { status: "MATCHED", size_matched: "10" } }),
+vi.mock("@changmen/venue-browser/polymarket/realtime/userWs", () => ({
+  registerPolymarketOrderWatch: vi.fn(), readPolymarketOrderWatch: () => null,
 }));
-vi.mock("@changmen/venue-browser/polymarket/realtime/userWs", () => ({ registerPolymarketOrderWatch: vi.fn() }));
 import { awaitPolymarketManualSellFinalOutcome } from "../../../../polymarket/submission/pmManualSell";
 const wallet = `0x${"1".repeat(40)}`;
 const account = { accountId: 9, provider: "Polymarket", token: JSON.stringify({ funder: wallet }) } as PlatformAccount;
@@ -37,11 +36,17 @@ const activity = () => [
 beforeEach(() => {
   vi.useFakeTimers(); mocks.page.mockReset(); mocks.mark.mockClear(); mocks.attempt = undefined;
   vi.setSystemTime(1_800_000_010_000);
-  mocks.order.mockReset().mockResolvedValue({ id: "sell", market: "condition", asset_id: "101", side: "SELL", original_size: "10", size_matched: "10", status: "MATCHED", associate_trades: ["trade-1", "trade-2"] });
-  mocks.trade.mockReset().mockImplementation(async (_account, id) => rows.filter(row => row.id === id));
+  mocks.order.mockReset().mockRejectedValue(new Error("Order detail unavailable"));
+  mocks.trade.mockReset().mockRejectedValue(new Error("No linked trade IDs"));
+  mocks.page.mockResolvedValue({ data: rows, next_cursor: "LTE=" });
   mocks.activity.mockReset().mockResolvedValue(activity());
 });
-afterEach(() => { expect(vi.getTimerCount()).toBe(0); vi.useRealTimers(); });
+afterEach(() => {
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
+  expect(mocks.order).not.toHaveBeenCalled();
+  expect(mocks.trade).not.toHaveBeenCalled();
+});
 
 it("uses the actual cumulative executions to build both sell and buy accounting patches", async () => {
   const result = await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell", fallbackPrice: .3 });
@@ -51,20 +56,21 @@ it("uses the actual cumulative executions to build both sell and buy accounting 
   expect(mocks.mark).toHaveBeenCalledOnce();
 });
 it("keeps missing trade cash pending without patches and later reconciles the same original sell", async () => {
-  mocks.trade.mockImplementation(async (_account, id) => id === "trade-2" ? [] : [rows[0]]);
+  mocks.page.mockResolvedValueOnce({ data: [rows[0]], next_cursor: "LTE=" });
   const pending = awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell", fallbackPrice: .9 });
   await vi.runAllTimersAsync();
   expect(await pending).toMatchObject({ outcome: "pending", sellOrderId: "sell" });
   expect(await pending).not.toHaveProperty("ordersToSave"); expect(mocks.mark).not.toHaveBeenCalled();
-  mocks.trade.mockImplementation(async (_account, id) => rows.filter(row => row.id === id));
+  expect(mocks.activity).not.toHaveBeenCalled();
   expect(await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell" }))
     .toMatchObject({ outcome: "filled", sharesSold: 10, proceedsUsdc: 5.08 });
 });
 it("does not treat an older recovered single-trade snapshot as the complete sale", async () => {
-  mocks.attempt = { state: "accepted", evidence: { quantityUnit: "shares", row: { status: "MATCHED", size_matched: "4" }, trade: { size: "4", price: ".4" } } };
+  mocks.attempt = { state: "accepted", side: "SELL", makerAmount: "10000000",
+    evidence: { quantityUnit: "shares", row: { status: "MATCHED", size_matched: "4" }, trade: { size: "4", price: ".4" } } };
   expect(await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell" }))
     .toMatchObject({ outcome: "filled", sharesSold: 10, proceedsUsdc: 5.08 });
-  expect(mocks.trade).toHaveBeenCalledTimes(4);
+  expect(mocks.page).toHaveBeenCalledOnce();
 });
 
 it("keeps the original sale pending while activity is incomplete and then saves its net cash", async () => {
@@ -98,8 +104,8 @@ it.each(["wallet", "condition", "asset", "shares", "cash", "unconfirmed", "tx", 
   if (scenario === "cash") data[1]!.usdcSize = NaN;
   if (scenario === "truncated") mocks.activity.mockRejectedValue(new Error("partial page discarded"));
   else mocks.activity.mockResolvedValue(data);
-  if (scenario === "unconfirmed" || scenario === "tx") mocks.trade.mockImplementation(async (_account, id) => rows.filter(row => row.id === id)
-    .map(row => ({ ...row, ...(scenario === "unconfirmed" ? { status: "MINED" } : { transaction_hash: "" }) })));
+  if (scenario === "unconfirmed" || scenario === "tx") mocks.page.mockResolvedValue({ next_cursor: "LTE=",
+    data: rows.map(row => ({ ...row, ...(scenario === "unconfirmed" ? { status: "MINED" } : { transaction_hash: "" }) })) });
   const result = await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell",
     postResponse: { makingAmount: "10000000", takingAmount: "5200000" } });
   expect(result).toMatchObject({ outcome: "pending", sellOrderId: "sell" });
@@ -115,8 +121,8 @@ it("uses zero-fee wallet cash without another deduction and retains fee-inclusiv
 });
 
 it("deduplicates repeated CLOB buckets and sums multiple fills in the same transaction once", async () => {
-  mocks.trade.mockImplementation(async (_account, id) => rows.filter(row => row.id === id)
-    .flatMap(row => [{ ...row, transaction_hash: tx1 }, { ...row, transaction_hash: tx1 }]));
+  mocks.page.mockResolvedValue({ next_cursor: "LTE=",
+    data: rows.flatMap(row => [{ ...row, transaction_hash: tx1 }, { ...row, transaction_hash: tx1 }]) });
   const data = activity().map(row => ({ ...row, transactionHash: tx1 }));
   mocks.activity.mockResolvedValue([...data, { ...data[0]! }]);
   const result = await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell",
@@ -139,10 +145,14 @@ it("does not attribute a different asset or market's order to the original buy",
   expect(mocks.activity).not.toHaveBeenCalled();
 });
 
-it.each([{}, { associate_trades: null }, { associate_trades: [] }])("recovers the original sale and updates its parent without linked IDs %j", async patch => {
-  mocks.order.mockResolvedValue({ id: "sell", maker_address: wallet, market: "condition", asset_id: "101", side: "SELL",
-    original_size: "10", size_matched: "10", status: "MATCHED", ...patch });
-  mocks.page.mockResolvedValue({ data: [...rows, { ...rows[0], id: "other", taker_order_id: "other-sell" }], next_cursor: "LTE=" });
+it.each(["taker", "maker", "mixed"])("recovers %s fills by exact order ID and updates only the linked buy", async role => {
+  const fills = rows.map((row, i) => role === "taker" || (role === "mixed" && !i)
+    ? { ...row, taker_order_id: "SELL" }
+    : { ...row, taker_order_id: "another", asset_id: "202", side: "BUY", maker_orders: [
+        { order_id: "SeLl", side: "SELL", asset_id: "101", price: row.price, matched_amount: row.size, maker_address: wallet },
+        { order_id: "unrelated", asset_id: "101", side: "SELL", price: ".8", matched_amount: "33" },
+      ] });
+  mocks.page.mockResolvedValue({ data: [...fills, { ...rows[0], id: "sell", taker_order_id: "other-sell" }], next_cursor: "LTE=" });
   mocks.activity.mockResolvedValueOnce(activity().slice(0, 1));
   const request = { account, buyRow: buy, sellOrderId: "sell" };
   expect(await awaitPolymarketManualSellFinalOutcome({ ...request, postResponse: { makingAmount: "10000000", takingAmount: "5200000" } }))
@@ -155,4 +165,44 @@ it.each([{}, { associate_trades: null }, { associate_trades: [] }])("recovers th
     ],
   });
   expect(mocks.trade).not.toHaveBeenCalled();
+  expect(mocks.page).toHaveBeenCalledTimes(2);
+  const url = new URL(mocks.page.mock.calls[0]![1]);
+  expect(url.pathname).toBe("/data/trades");
+  expect(Object.fromEntries(url.searchParams)).toEqual({ market: "condition", maker_address: wallet, next_cursor: "MA==" });
 });
+
+it.each(["empty", "price", "conflict", "side", "market", "quantity", "cursor", "offline", "pending", "missingId"])(
+  "does not save or estimate proceeds on %s trade evidence", async kind => {
+    const data = rows.map(row => ({ ...row }));
+    if (kind === "empty") data.length = 0;
+    if (kind === "price") data[0]!.price = "1";
+    if (kind === "conflict") data.push({ ...rows[0]!, transaction_hash: tx2 });
+    if (kind === "side") data[1]!.side = "BUY";
+    if (kind === "market") data[1]!.market = "another";
+    if (kind === "quantity") data[1]!.size = "5.99";
+    if (kind === "pending") data[1]!.status = "MATCHED";
+    if (kind === "missingId") data[0]!.id = "";
+    mocks.page.mockResolvedValueOnce({ data, next_cursor: ["cursor", "offline"].includes(kind) ? "next" : "LTE=" });
+    if (kind === "offline") mocks.page.mockRejectedValueOnce(Error("offline"));
+    if (kind === "cursor") mocks.page.mockResolvedValueOnce({ data: [], next_cursor: "next" });
+    const out = await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell" });
+    expect(out).toMatchObject({ outcome: "pending", sellOrderId: "sell" });
+    expect(out).not.toHaveProperty("ordersToSave");
+    expect(mocks.activity).not.toHaveBeenCalled();
+    expect(mocks.mark).not.toHaveBeenCalled();
+  });
+
+it("accepts an exact signed FOK quantity when the parent has sub-cent share dust", async () => {
+  mocks.attempt = { state: "accepted", side: "SELL", parentBuyId: "BUY", tokenId: "101", makerAmount: "10000000",
+    evidence: { quantityUnit: "shares", row: { id: "SELL", status: "matched", size_matched: "10" } } };
+  const out = await awaitPolymarketManualSellFinalOutcome({ account, buyRow: { ...buy, pmShares: 10.0098 }, sellOrderId: "sell" });
+  expect(out).toMatchObject({ outcome: "filled", sharesSold: 10, proceedsUsdc: 5.08, partialFill: false });
+});
+
+it.each([{ parentBuyId: "other-buy" }, { tokenId: "other-asset" }, { side: "BUY" }])(
+  "rejects an inconsistent journal entry %j even if the cash would match", async patch => {
+    mocks.attempt = { side: "SELL", parentBuyId: buy.orderId, tokenId: buy.pmTokenId, ...patch };
+    const out = await awaitPolymarketManualSellFinalOutcome({ account, buyRow: buy, sellOrderId: "sell" });
+    expect(out.outcome).toBe("pending");
+    expect(mocks.page).not.toHaveBeenCalled();
+  });

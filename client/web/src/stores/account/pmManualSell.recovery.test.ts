@@ -116,6 +116,28 @@ test("cash-pending FOK keeps the sell locked through resume and saves only the l
   expect(mocks.sell).not.toHaveBeenCalled();
 });
 
+test("an automatic sell retries without a list refresh, only after its foreground save has ended", async () => {
+  const api = await import("./pmManualSell");
+  const locks = await import("@/extensions/arbBet/arbAutoSellLock");
+  expect(locks.beginArbAutoSell("buy-one")).toBe(true);
+  mocks.final.mockResolvedValueOnce({ outcome: "filled", ordersToSave: patch });
+  api.trackPmManualSellClosing("buy-one", { sellOrderId: "sell-one" }, mocks.account);
+  try {
+    await api.resumePmManualSellClosings();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(mocks.final).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  }
+  finally {
+    locks.endArbAutoSell("buy-one");
+  }
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(mocks.final).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sellOrderId: "sell-one" }));
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith(mocks.account, patch);
+  expect(mocks.sell).not.toHaveBeenCalled();
+  expect(api.isPmManualSellClosing("buy-one")).toBe(false);
+});
+
 test("a session switch while confirming cannot save the old result under the new session", async () => {
   const api = await import("./pmManualSell");
   api.trackPmManualSellClosing("buy-one", { sellOrderId: "sell-one" }, mocks.account);
@@ -188,10 +210,47 @@ test("retries the same pending sell after a lookup error without resubmitting", 
 const oldBuyId = "0x" + "a".repeat(64);
 const oldSellId = "0x" + "b".repeat(64);
 const oldBuy = { ...row, OrderID: oldBuyId, CreateAt: Date.UTC(2026, 11, 25) };
-const oldAttempt = { side: "SELL", parentBuyId: oldBuyId, acceptedOrderId: oldSellId,
+const oldAttempt = { side: "SELL", sellRecovery: "trades", parentBuyId: oldBuyId, acceptedOrderId: oldSellId,
   makerAmount: "10000000", takerAmount: "5000000", orderHash: "0x" + "c".repeat(64) };
 const oldPatch = [{ ...patch[0], orderId: oldBuyId, pmLastSellOrderId: oldSellId },
   { provider: "Polymarket", pmSide: "sell", orderId: oldSellId, pmBuyOrderId: oldBuyId }];
+
+test.each(["id", "waiting", "unsaved"])("a pre-upgrade closing stays locked without looking up or saving its sale (%s)", async kind => {
+  const closing = kind === "id" ? oldSellId : {
+    pmScope: mocks.scope, accountId: 9, sellOrderId: oldSellId, at: Date.now(),
+    ordersToSave: kind === "unsaved" ? oldPatch : undefined,
+  };
+  const original = JSON.stringify({ [oldBuyId]: closing });
+  sessionStorage.setItem("pmManualSell.closing", original);
+  const api = await import("./pmManualSell");
+  mocks.orders = new Map([[11, [oldBuy]]]);
+  mocks.parents.mockResolvedValue([oldBuy]);
+  await api.resumePmManualSellClosings();
+  expect(api.canManualSellPmBuy(oldBuy)).toBe(false);
+  expect(mocks.parents).not.toHaveBeenCalled();
+  expect(mocks.final).not.toHaveBeenCalled();
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.gtcSave).not.toHaveBeenCalled();
+  expect(mocks.finish).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("pmManualSell.closing")).toBe(original);
+});
+
+test("a new sell on a different holding recovers without replaying an old unsaved sale in the same browser", async () => {
+  const legacy = { pmScope: mocks.scope, accountId: 9, sellOrderId: oldSellId, at: Date.now(), ordersToSave: oldPatch };
+  sessionStorage.setItem("pmManualSell.closing", JSON.stringify({ [oldBuyId]: legacy }));
+  const api = await import("./pmManualSell");
+  mocks.orders = new Map([[11, [oldBuy, row]]]);
+  mocks.attempts.mockReturnValue([{ ...oldAttempt, sellRecovery: undefined }]);
+  api.trackPmManualSellClosing("buy-one", { sellOrderId: "sell-one" }, mocks.account);
+  mocks.final.mockResolvedValueOnce({ outcome: "filled", ordersToSave: patch });
+  await api.resumePmManualSellClosings();
+  await api.resumePmManualSellClosings();
+  expect(mocks.final).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sellOrderId: "sell-one" }));
+  expect(mocks.save).toHaveBeenCalledExactlyOnceWith(mocks.account, patch);
+  expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(mocks.account, "sell-one");
+  expect(mocks.parents).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem("pmManualSell.closing")!)).toEqual({ [oldBuyId]: legacy });
+});
 
 test("a refresh between dispatch and acknowledgement leaves the active sell in charge", async () => {
   const api = await import("./pmManualSell");

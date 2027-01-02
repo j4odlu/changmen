@@ -1,4 +1,4 @@
-/** 原订单与全部关联成交的累计金额核对；只处理快照，不查询或修改订单。 */
+/** 按订单 ID 核对成交明细，只处理快照，不查询或修改订单。 */
 import type { PolymarketTradeRow } from "../history/orderTradeTypes";
 import { isPolymarketTradeConfirmed } from "../history/orderTradeProcessing";
 import { round4 } from "../history/orderTradeAmounts";
@@ -27,15 +27,25 @@ export function polymarketOrderFillTradeIds(order: PolymarketFillOrderSnapshot |
 export function polymarketOrderFillTotals(order: PolymarketFillOrderSnapshot, rows: PolymarketTradeRow[], orderId: string,
   side: "BUY" | "SELL", minimumShares = 0): { shares: number; usdc: number } | null {
   const ids = polymarketOrderFillTradeIds(order, orderId, side);
-  if (!ids?.length || !Array.isArray(rows) || !Number.isFinite(minimumShares) || minimumShares < 0) return null;
-  const expected = new Set(ids), found = new Set<string>();
+  if (!ids?.length || !Array.isArray(rows)) return null;
+  const found = new Set(rows.map(row => key(row?.id)));
+  if (found.size !== ids.length || !ids.every(id => found.has(id))) return null;
+  const total = polymarketTradeFillTotals(rows, orderId, side, order.market!, order.asset_id!, minimumShares);
+  return total && Math.abs(total.shares - Number(order.size_matched)) <= .000001 ? total : null;
+}
+
+/** 输入必须是已完整分页、按原单号筛选的成交。只计算属于该单的腿，互补资产以 maker 明细为准。 */
+export function polymarketTradeFillTotals(rows: PolymarketTradeRow[], orderId: string, side: "BUY" | "SELL",
+  market: string, assetId: string, minimumShares = 0): { shares: number; usdc: number } | null {
+  const target = key(orderId);
+  if (!target || !key(market) || !key(assetId) || !Number.isFinite(minimumShares) || minimumShares < 0) return null;
   const executions = new Map<string, { signature: string; shares: number; notional: number }>();
   for (const trade of rows) {
-    if (!trade || !expected.has(key(trade.id)) || key(trade.market) !== key(order.market)) return null;
+    if (!trade || !key(trade.id) || key(trade.market) !== key(market)) return null;
     const id = key(trade.id);
-    const parts = key(trade.taker_order_id) === key(orderId)
+    const parts = key(trade.taker_order_id) === target
       ? [{ size: trade.size, price: trade.price, asset: trade.asset_id, side: trade.side }]
-      : (Array.isArray(trade.maker_orders) ? trade.maker_orders : []).filter(part => key(part?.order_id) === key(orderId))
+      : (Array.isArray(trade.maker_orders) ? trade.maker_orders : []).filter(part => key(part?.order_id) === target)
         .map(part => ({ size: part.matched_amount, price: part.price, asset: part.asset_id, side: part.side }));
     if (!parts.length) return null;
     const failed = /^(TRADE_STATUS_)?FAILED$/i.test(String(trade.status).trim());
@@ -43,7 +53,7 @@ export function polymarketOrderFillTotals(order: PolymarketFillOrderSnapshot, ro
     let shares = 0, notional = 0;
     for (const part of parts) {
       const size = polymarketDecimalAmount(part.size), price = polymarketDecimalAmount(part.price);
-      if (key(part.asset) !== key(order.asset_id) || String(part.side).trim().toUpperCase() !== side
+      if (key(part.asset) !== key(assetId) || String(part.side).trim().toUpperCase() !== side
         || !Number.isFinite(size) || size <= 0 || !Number.isFinite(price) || price <= 0 || price >= 1) return null;
       shares += size; notional += size * price;
     }
@@ -54,12 +64,10 @@ export function polymarketOrderFillTotals(order: PolymarketFillOrderSnapshot, ro
     const old = executions.get(executionKey);
     if (old && old.signature !== signature) return null;
     executions.set(executionKey, { signature, shares: failed ? 0 : shares, notional: failed ? 0 : notional });
-    found.add(id);
   }
-  if (found.size !== expected.size) return null;
   const shares = [...executions.values()].reduce((sum, fill) => sum + fill.shares, 0);
   const usdc = [...executions.values()].reduce((sum, fill) => sum + fill.notional, 0);
   if (!Number.isFinite(shares) || !Number.isFinite(usdc) || shares <= 0 || usdc <= 0
-    || Math.abs(shares - Number(order.size_matched)) > .000001 || shares + .000001 < minimumShares) return null;
+    || shares + .000001 < minimumShares) return null;
   return { shares, usdc: round4(usdc) };
 }

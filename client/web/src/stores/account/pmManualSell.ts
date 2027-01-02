@@ -22,8 +22,10 @@ import { useOrderStore } from "@/stores/orderStore";
 import type { OrderRow } from "@/types/order";
 import { finishPmSubmitAttempt, pmAccountSubmitAttempts, pmSubmitScope, pmSubmitMaker } from "@changmen/venue-browser/polymarket";
 import { getAuthSessionVersion, isAuthSessionCurrent } from "@/api/client";
+import { isArbAutoSellInFlight } from "@/extensions/arbBet/arbAutoSellLock";
 
 type ClosingEntry = {
+  sellRecovery?: "trades";
   pmScope?: string;
   accountId?: number;
   ordersToSave?: VenueOrder[];
@@ -77,6 +79,7 @@ function loadClosing(): Map<string, ClosingEntry> {
         const sellId = String(v?.sellOrderId ?? "").trim();
         if (sellId) {
           map.set(id, {
+            sellRecovery: v.sellRecovery === "trades" ? "trades" : undefined,
             sellOrderId: sellId,
             at: Number(v?.at) || Date.now(),
             fallbackPrice: Number(v?.fallbackPrice) > 0 ? Number(v.fallbackPrice) : undefined,
@@ -120,6 +123,7 @@ function enterClosing(
     return;
   const next = new Map(closingByBuyId.value);
   next.set(id, {
+    sellRecovery: "trades",
     ...(opts?.account ? { pmScope: pmSubmitScope(opts.account), accountId: opts.account.accountId } : {}),
     sellOrderId: sellId,
     at: Date.now(),
@@ -131,10 +135,11 @@ function enterClosing(
 
 function clearClosing(buyOrderId: string): void {
   const id = buyKey(buyOrderId);
-  if (!id || !closingByBuyId.value.has(id))
+  const entry = closingByBuyId.value.get(id);
+  if (!id || entry?.sellRecovery !== "trades")
     return;
-  const sellId = closingByBuyId.value.get(id)?.sellOrderId;
-  const scope = closingByBuyId.value.get(id)?.pmScope;
+  const sellId = entry.sellOrderId;
+  const scope = entry.pmScope;
   if (sellId) {
     for (const account of useAccountStore().accounts ?? []) {
       if (account.provider !== "Polymarket") continue;
@@ -392,6 +397,8 @@ export function trackPmManualSellClosing(
     sharesWanted: info.sharesWanted,
     account,
   });
+  // 自动卖出可能早于 PM 钱包流水返回，无需等待下一次手动刷新。
+  scheduleResumePmManualSellClosings();
 }
 
 export function clearPmManualSellClosing(buyOrderId: string): void {
@@ -402,7 +409,7 @@ export function canManualSellPmBuy(row: OrderRow): boolean {
   const orderId = String(row.OrderID ?? "").trim();
   if (!orderId)
     return false;
-  if (isPmManualSellClosing(orderId))
+  if (isPmManualSellClosing(orderId) || isArbAutoSellInFlight(orderId))
     return false;
   if (String(row.Type ?? "").trim() !== "Polymarket")
     return false;
@@ -417,7 +424,7 @@ export function canManualSellPmBuy(row: OrderRow): boolean {
 
 export function isPmManualSellInFlight(orderId: string | number | undefined): boolean {
   const id = buyKey(orderId);
-  return setHas(sellingOrderIds, id) || isPmManualSellClosing(id);
+  return setHas(sellingOrderIds, id) || isArbAutoSellInFlight(id) || isPmManualSellClosing(id);
 }
 
 async function applyFinalFilled(
@@ -489,7 +496,7 @@ async function loadSellParents(entries: [string, ClosingEntry][], visible: Map<s
   return parents;
 }
 
-/** 从会话或本机提交日志恢复平仓，只查询原卖单。 */
+/** 只续查新版发起的卖出，按卖单提交时的标记判断，跨日不受影响。 */
 export async function resumePmManualSellClosings(): Promise<void> {
   if (resumeInFlight)
     return;
@@ -497,12 +504,12 @@ export async function resumePmManualSellClosings(): Promise<void> {
     if (account.provider !== "Polymarket") continue;
     try {
       for (const attempt of pmAccountSubmitAttempts(account)) {
-        if (attempt.side !== "SELL" || !attempt.parentBuyId) continue;
+        if (attempt.side !== "SELL" || attempt.sellRecovery !== "trades" || !attempt.parentBuyId) continue;
         // 日志早于提交回执写入。此时刷新列表不能替换前台流程正在跟踪的卖单。
         const buyId = buyKey(attempt.parentBuyId);
-        if (setHas(sellingOrderIds, buyId)) continue;
+        if (setHas(sellingOrderIds, buyId) || isArbAutoSellInFlight(buyId)) continue;
         const previous = closingByBuyId.value.get(buyId);
-        if (!previous)
+        if (previous?.sellRecovery !== "trades")
           enterClosing(attempt.parentBuyId, attempt.acceptedOrderId || attempt.orderHash,
             { sharesWanted: Number(attempt.makerAmount) / 1e6,
               fallbackPrice: Number(attempt.takerAmount) / Number(attempt.makerAmount), account });
@@ -514,7 +521,13 @@ export async function resumePmManualSellClosings(): Promise<void> {
       }
     } catch { /* 凭证尚未可用时不解除锁 */ }
   }
-  const entries = [...closingByBuyId.value.entries()];
+  // 旧会话可能还有上次保存失败的订单内容，也不能重放到线上账本。
+  const entries = [...closingByBuyId.value.entries()].filter(([id, entry]) => {
+    if (entry.sellRecovery !== "trades") return false;
+    if (!isArbAutoSellInFlight(id)) return true;
+    scheduleResumePmManualSellClosings();
+    return false;
+  });
   if (!entries.length)
     return;
 
@@ -536,6 +549,10 @@ export async function resumePmManualSellClosings(): Promise<void> {
       // 正在卖出流程中：勿并发 resume
       if (setHas(sellingOrderIds, buyId) || closingByBuyId.value.get(buyId) !== entry)
         continue;
+      if (isArbAutoSellInFlight(buyId)) {
+        scheduleResumePmManualSellClosings();
+        continue;
+      }
 
       const row = byId.get(buyId);
       if (!row) {

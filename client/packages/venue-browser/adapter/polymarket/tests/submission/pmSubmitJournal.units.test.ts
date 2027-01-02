@@ -6,11 +6,12 @@ import { recoverPmUnknownSubmission } from "@changmen/venue-browser/polymarket/s
 import { awaitPolymarketManualSellFinalOutcome } from "@changmen/venue-browser/polymarket/submission/pmManualSell";
 import { resolvePolymarketLegOutcome } from "@changmen/venue-browser/polymarket/orders/confirmation/legOutcome";
 
-const mocks = vi.hoisted(() => ({ order: vi.fn(), trade: vi.fn(), watch: vi.fn(), fetch: vi.fn(), job: vi.fn(), sellFill: vi.fn(), cash: vi.fn() }));
+const mocks = vi.hoisted(() => ({ order: vi.fn(), trade: vi.fn(), watch: vi.fn(), register: vi.fn(), fetch: vi.fn(), job: vi.fn(), sellFill: vi.fn(), cash: vi.fn() }));
 vi.mock("../../../../polymarket/orders/confirmation/orderSellCash", () => ({ readPolymarketSellCash: mocks.cash }));
 vi.mock("@changmen/venue-browser/shared/webBridge", () => ({ useUserStore: () => ({ userId: 1 }) }));
 vi.mock("@changmen/venue-browser/polymarket/realtime/userWs", async (load) => ({
   ...await load<typeof import("@changmen/venue-browser/polymarket/realtime/userWs")>(), readPolymarketOrderWatch: mocks.watch,
+  registerPolymarketOrderWatch: mocks.register,
 }));
 vi.mock("@changmen/venue-browser/polymarket/orders/facts/orderStatus", async (load) => ({
   ...await load<typeof import("@changmen/venue-browser/polymarket/orders/facts/orderStatus")>(), fetchPolymarketOrderRow: mocks.order,
@@ -79,6 +80,32 @@ test.each([
     row: { id: "ack", status: "matched", size_matched: shares }, trade: { size: shares, price: "0.6" } });
 });
 
+test("marks new SELL attempts for trade recovery before POST and retains the marker on ACK", async () => {
+  const submit = vi.fn(async () => {
+    expect(pmAccountSubmitAttempts(account)[0]).toMatchObject({ state: "dispatching", sellRecovery: "trades" });
+    return receipt;
+  });
+  await guardedPmSubmit(account, body(), { ...context, parentBuyId: "buy" }, submit);
+  clearPmSubmitJournalForTests();
+  expect(pmAccountSubmitAttempts(account)[0]).toMatchObject({ state: "accepted", sellRecovery: "trades" });
+  expect(submit).toHaveBeenCalledOnce();
+});
+
+test("a lost SELL acknowledgement resumes the original watch when trades are empty and honors a replayed cancellation", async () => {
+  const post = vi.fn().mockRejectedValue(Error("timeout"));
+  await expect(guardedPmSubmit(account, body(), { ...context, parentBuyId: "buy" }, post)).rejects.toBeInstanceOf(PmSubmitUnknownError);
+  const id = pmAccountSubmitAttempts(account)[0]!.orderHash;
+  mocks.cash.mockResolvedValue("empty");
+  mocks.register.mockImplementationOnce(() => {
+    mocks.watch.mockReturnValue({ outcome: "unfilled", row: { status: "CANCELED", size_matched: "0" } });
+  });
+  const outcome = await awaitPolymarketManualSellFinalOutcome({ account, sellOrderId: id, buyRow: { ...buy, pmConditionId: "market" } });
+  expect(mocks.register).toHaveBeenCalledExactlyOnceWith(account, id, expect.objectContaining({ conditionId: "market", submittedOrderType: "FOK" }));
+  expect(outcome).toMatchObject({ outcome: "unfilled", sellOrderId: id });
+  expect(mocks.order).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledOnce();
+});
+
 test("reloaded matched SELL records retain ten shares and six USDC, and still block repeat submission", async () => {
   const post = vi.fn(async () => receipt);
   await guardedPmSubmit(account, body(), context, post); clearPmSubmitJournalForTests();
@@ -93,23 +120,26 @@ test("reloaded matched SELL records retain ten shares and six USDC, and still bl
   await expect(guardedPmSubmit(account, body(), context, post)).rejects.toBeInstanceOf(PmSubmitUnknownError);
   expect(post).toHaveBeenCalledOnce(); expect(mocks.order).not.toHaveBeenCalled();
   expect(mocks.trade).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
-  expect(mocks.sellFill).toHaveBeenCalledWith(account, "ack", undefined, expect.any(Object));
+  expect(mocks.cash).toHaveBeenCalledExactlyOnceWith(account, "ack", 10, "123", undefined);
+  expect(mocks.sellFill).not.toHaveBeenCalled();
 });
 
-test.each(["10000000", "10"])("old SELL evidence %s is replaced by an original-order read, never guessed or rescaled", async size => {
+test.each(["10000000", "10"])("old SELL evidence %s is replaced by exact trade cash, never guessed or rescaled", async size => {
   await legacy(size); mocks.trade.mockResolvedValue({ size: "10", price: "0.6" });
   mocks.job.mockResolvedValue({ outcome: "matched", row: { status: "MATCHED", size_matched: "10" } });
   mocks.sellFill.mockResolvedValue({ sharesSold: 10, proceedsUsdc: 6 });
   const outcome = await awaitPolymarketManualSellFinalOutcome({ account, sellOrderId: "ack", buyRow: buy, sharesWanted: 10 });
   expect(outcome).toMatchObject({ outcome: "filled", sharesSold: 10, proceedsUsdc: 6 });
-  expect(mocks.order).toHaveBeenCalledExactlyOnceWith(account, "ack");
-  expect(mocks.trade).toHaveBeenCalledWith(account, "ack", expect.any(Number), "SELL", true);
+  expect(mocks.order).not.toHaveBeenCalled();
+  expect(mocks.trade).not.toHaveBeenCalled();
+  expect(mocks.cash).toHaveBeenCalledExactlyOnceWith(account, "ack", 10, "123", undefined);
   expect(pmAccountSubmitAttempts(account)[0]!.evidence)
     .toMatchObject({ quantityUnit: "shares", trade: { size: "10", price: "0.6" } });
 });
 
 test.each(["10000000", "10"])("unavailable original reads keep old evidence %s pending and retain the SELL lock", async size => {
   await legacy(size); mocks.order.mockRejectedValue(new Error("404")); mocks.trade.mockRejectedValue(new Error("offline"));
+  mocks.cash.mockRejectedValue(new Error("offline"));
   const outcome = await awaitPolymarketManualSellFinalOutcome({ account, sellOrderId: "ack", buyRow: buy });
   expect(outcome).toMatchObject({ outcome: "pending" });
   const original = pmAccountSubmitAttempts(account)[0]!;
@@ -120,9 +150,9 @@ test.each(["10000000", "10"])("unavailable original reads keep old evidence %s p
 });
 
 test("a normalized GET order keeps its quantity above the old threshold and marks the persisted evidence", async () => {
-  await legacy("10000000000");
+  await legacy("10000000000", "BUY");
   mocks.order.mockResolvedValue({ id: "ack", status: "MATCHED", size_matched: "10000", original_size: "10000" });
-  expect(await recoverPmUnknownSubmission(account, "ack", "SELL", Date.now()))
+  expect(await recoverPmUnknownSubmission(account, "ack", "BUY", Date.now()))
     .toMatchObject({ quantityUnit: "shares", row: { size_matched: "10000", original_size: "10000" } });
   expect(pmAccountSubmitAttempts(account)[0]!.evidence)
     .toMatchObject({ quantityUnit: "shares", row: { size_matched: "10000" } });
@@ -138,7 +168,7 @@ test("an unmarked BUY recovery row cannot confirm a pending leg while original r
   expect(pmAccountSubmitAttempts(account)).toHaveLength(1); expect(orders).not.toHaveBeenCalled();
 });
 
-test.each(["GET", "WS"].flatMap(source => (["BUY", "SELL"] as const).flatMap(side =>
+test.each(["GET", "WS"].flatMap(source => (["BUY", "SELL"] as const).filter(side => source === "WS" || side === "BUY").flatMap(side =>
   ["0", "3"].map(size => ({ source, side, size })))))(
   "$source original $side terminal cancellation retains $size matched shares during legacy recovery", async ({ source, side, size }) => {
     await legacy("10000000", side);
@@ -158,9 +188,22 @@ test.each(["GET", "WS"].flatMap(source => (["BUY", "SELL"] as const).flatMap(sid
 
 test("a terminal cancellation for another order cannot replace legacy evidence or release the SELL lock", async () => {
   await legacy("10000000");
-  mocks.order.mockResolvedValue({ id: "another-order", status: "CANCELED_MARKET_RESOLVED", size_matched: "0" });
+  mocks.watch.mockReturnValue({ row: { id: "another-order", status: "CANCELED_MARKET_RESOLVED", size_matched: "0" } });
   expect(await recoverPmUnknownSubmission(account, "ack", "SELL", Date.now())).toBeNull();
+  expect(mocks.order).not.toHaveBeenCalled();
   expect(pmAccountSubmitAttempts(account)[0]!.evidence).not.toHaveProperty("quantityUnit");
+  const post = vi.fn();
+  await expect(guardedPmSubmit(account, body(), context, post)).rejects.toBeInstanceOf(PmSubmitUnknownError);
+  expect(post).not.toHaveBeenCalled();
+});
+
+test("a lost SELL receipt can be identified from a trade without reading the order or resubmitting it", async () => {
+  await legacy("10000000");
+  mocks.trade.mockResolvedValue({ id: "trade", status: "CONFIRMED", taker_order_id: "ack", size: "10", price: ".6" });
+  expect(await recoverPmUnknownSubmission(account, "ack", "SELL", Date.now()))
+    .toMatchObject({ quantityUnit: "shares", row: { id: "ack", size_matched: "10" } });
+  expect(mocks.order).not.toHaveBeenCalled();
+  expect(mocks.trade).toHaveBeenCalledWith(account, "ack", expect.any(Number), "SELL", true);
   const post = vi.fn();
   await expect(guardedPmSubmit(account, body(), context, post)).rejects.toBeInstanceOf(PmSubmitUnknownError);
   expect(post).not.toHaveBeenCalled();
@@ -169,7 +212,8 @@ test("a terminal cancellation for another order cannot replace legacy evidence o
 test.each(["0", "3"])("legacy SELL with %s shares rejects zero fills but keeps cash-unknown partial fills pending", async size => {
   await legacy("10000000");
   const row = { id: "ack", status: "CANCELED_MARKET_RESOLVED", size_matched: size, original_size: "10", associate_trades: [] };
-  mocks.order.mockResolvedValue(row);
+  mocks.watch.mockReturnValue({ row, outcome: size === "0" ? "unfilled" : "matched" });
+  mocks.cash.mockResolvedValue("empty");
   // A weaker job result must not erase the recovered partial fill.
   mocks.job.mockResolvedValue({ outcome: "unfilled", row: { ...row, size_matched: "0" } });
   const outcome = await awaitPolymarketManualSellFinalOutcome({ account, sellOrderId: "ack", buyRow: buy, fallbackPrice: 0.6 });
@@ -187,7 +231,7 @@ test.each(["0", "3"])("legacy SELL with %s shares rejects zero fills but keeps c
 test("a recovered partial SELL uses verified total cash rather than its quoted price", async () => {
   await legacy("10000000");
   const row = { id: "ack", status: "CANCELED_MARKET_RESOLVED", size_matched: "3", original_size: "10", associate_trades: [] };
-  mocks.order.mockResolvedValue(row);
+  mocks.watch.mockReturnValue({ outcome: "matched", row });
   mocks.job.mockResolvedValue({ outcome: "unfilled", row: { ...row, size_matched: "0" } });
   mocks.sellFill.mockResolvedValue({ sharesSold: 3, proceedsUsdc: 2.1 });
   mocks.cash.mockResolvedValue({ sharesSold: 3, proceedsUsdc: 2.05, fillPrice: .7 });

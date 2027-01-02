@@ -1,27 +1,31 @@
 import type { PlatformAccount } from "@changmen/client-core/models/platformAccount";
 import { parseTokenConfig, resolveApiCreds, resolveFunder } from "../../auth/l2Auth";
 import { fetchPolymarketUserActivityTrades, matchPolymarketActivityCashByTxHashes } from "../history/pmActivity";
-import { readPolymarketOrderFillEvidence } from "./orderFillReader";
+import { readPolymarketSellFills } from "./orderFillReader";
 
 const key = (value: unknown) => typeof value === "string" ? value.trim().toLowerCase() : "";
 
+export interface PolymarketSellCash {
+  sharesSold: number;
+  proceedsUsdc: number;
+  fillPrice: number;
+  matchedAt?: number;
+}
+
 /** [changmen 扩展] FOK 卖出只按原单的完整已确认成交核对钱包净回款；不再追加扣费。 */
 export async function readPolymarketSellCash(account: PlatformAccount, orderId: string, minimumShares: number,
-  tokenId?: string, conditionId?: string) {
-  const evidence = await readPolymarketOrderFillEvidence(account, orderId, "SELL", minimumShares);
-  if (!evidence || tokenId && evidence.order.asset_id !== tokenId
-    || conditionId && key(evidence.order.market) !== key(conditionId)) return null;
+  tokenId?: string, conditionId?: string): Promise<PolymarketSellCash | "empty" | null> {
   const config = parseTokenConfig(account.token);
   const wallet = resolveFunder(config) || resolveApiCreds(config).address;
   if (!wallet) return null;
+  const evidence = await readPolymarketSellFills(account, orderId, minimumShares, tokenId, conditionId);
+  if (!evidence || evidence === "empty") return evidence;
   const fills = new Map<string, { tx: string; shares: number }>();
   const times: number[] = [];
   let allTimed = true;
   for (const trade of evidence.trades) {
-    const status = String(trade.status).trim().toUpperCase();
-    if (/^(TRADE_STATUS_)?FAILED$/.test(status)) continue;
     const tx = key(trade.transaction_hash);
-    if (!/^(TRADE_STATUS_)?CONFIRMED$/.test(status) || !/^0x[0-9a-f]{64}$/.test(tx)) return null;
+    if (!/^0x[0-9a-f]{64}$/.test(tx)) return null;
     const shares = key(trade.taker_order_id) === key(orderId) ? Number(trade.size)
       : (trade.maker_orders ?? []).filter(part => key(part.order_id) === key(orderId))
         .reduce((sum, part) => sum + Number(part.matched_amount), 0);
@@ -35,7 +39,7 @@ export async function readPolymarketSellCash(account: PlatformAccount, orderId: 
   }
   if (!fills.size) return null;
   const transactions = [...new Set([...fills.values()].map(fill => fill.tx))];
-  const filters = { proxyWallet: wallet, conditionId: evidence.order.market, tokenId: evidence.order.asset_id };
+  const filters = { proxyWallet: wallet, conditionId: evidence.market, tokenId: evidence.assetId };
   // 旧卖单到今天可能已有数千条新流水，先查成交附近，避免新流水占满分页。
   const startSec = allTimed ? Math.max(0, Math.floor(Math.min(...times)) - 120) : undefined;
   const endSec = allTimed ? Math.ceil(Math.max(...times)) + 3600 : undefined;

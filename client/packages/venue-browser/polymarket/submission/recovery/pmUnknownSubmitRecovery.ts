@@ -10,7 +10,10 @@ export async function recoverPmUnknownSubmission(account: PlatformAccount, order
   const watch = readPolymarketOrderWatch(orderHash, account);
   let row = watch?.row;
   if (!row?.id || row.id.toLowerCase() !== orderHash.toLowerCase()) {
-    try { row = await fetchPolymarketOrderRow(account, orderHash) ?? undefined; } catch { /* 继续按精确 trade 查询 */ }
+    row = undefined;
+    if (side === "BUY") {
+      try { row = await fetchPolymarketOrderRow(account, orderHash) ?? undefined; } catch { /* 继续按精确 trade 查询 */ }
+    }
   }
   // 市场结算只取消未成交余量；原单仍是提交证据，已成交数量继续走普通核验/归账。
   let accepted = Boolean(row?.id && row.id.toLowerCase() === orderHash.toLowerCase()

@@ -27,7 +27,7 @@ it.each(["BUY", "SELL"] as const)("%s amount fallback accounts for all execution
     { id: "trade-2", taker_order_id: "order-1", side, market: "condition", asset_id: "101", size: "6", price: ".6", status: "CONFIRMED" },
   ];
   reads.order.mockResolvedValue({ id: "order-1", side, market: "condition", asset_id: "101", size_matched: "10", original_size: "10", status: "MATCHED", associate_trades: rows.map(row => row.id) });
-  reads.trades.mockResolvedValue(rows);
+  reads.trades.mockResolvedValue({ data: rows, next_cursor: "LTE=" });
   reads.byId.mockImplementation(async (_account, id) => rows.filter(row => row.id === id));
   expect(await (side === "BUY" ? resolvePolymarketBuyFill(account, "order-1", {}) : resolvePolymarketSellFill(account, "order-1", {})))
     .toEqual(side === "BUY" ? { shares: 10, stakeUsdc: 5.2 } : { sharesSold: 10, proceedsUsdc: 5.2 });
@@ -87,43 +87,48 @@ it("requires every linked trade and the previously observed share count", () => 
   expect(polymarketOrderFillTotals({ ...order, original_size: "20", status: "CANCELED_MARKET_RESOLVED" }, rows, "order-1", "SELL"))
     .toEqual({ shares: 10, usdc: 5.2 });
 });
+function buySnapshots() {
+  const { order, rows } = snapshots();
+  return { order: { ...order, side: "BUY" }, rows: rows.map(row => ({ ...row, side: "BUY" })) };
+}
 it("does not interpret malformed or unavailable exact trade reads as complete amounts", async () => {
-  const { order, rows } = snapshots(); wire(order, rows);
+  const { order, rows } = buySnapshots(); wire(order, rows);
   reads.byId.mockResolvedValueOnce({ data: rows });
-  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toBeNull();
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toBeNull();
   reads.byId.mockRejectedValueOnce(Error("offline"));
-  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toBeNull();
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toBeNull();
   expect(reads.trades).not.toHaveBeenCalled();
 });
 it("rereads the original order and rejects a changed quantity or linked trade set", async () => {
-  const { order, rows } = snapshots(); wire(order, rows);
+  const { order, rows } = buySnapshots(); wire(order, rows);
   reads.order.mockResolvedValueOnce(order).mockResolvedValueOnce({ ...order, associate_trades: ["trade-1", "trade-2", "late"] });
-  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toBeNull();
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toBeNull();
   reads.order.mockResolvedValueOnce(order).mockResolvedValueOnce({ ...order, size_matched: "9" });
-  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toBeNull();
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toBeNull();
 });
 it("reads all linked IDs beyond the historical five-page window with at most four concurrent reads", async () => {
-  const { order, rows } = snapshots();
+  const { order, rows } = buySnapshots();
   const many = Array.from({ length: 11 }, (_, i) => ({ ...rows[0], id: `trade-${i}`, size: "1", price: ".5" }));
   reads.order.mockResolvedValue({ ...order, size_matched: "11", original_size: "11", associate_trades: many.map(row => row.id) });
   let active = 0, peak = 0;
   reads.byId.mockImplementation(async (_account, id) => { active++; peak = Math.max(peak, active); await Promise.resolve(); active--; return many.filter(row => row.id === id); });
-  expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toEqual({ shares: 11, usdc: 5.5 });
+  expect(await readPolymarketOrderFillAmounts(account, "order-1", "BUY")).toEqual({ shares: 11, usdc: 5.5 });
   expect(peak).toBeLessThanOrEqual(4); expect(reads.byId).toHaveBeenCalledTimes(11);
   expect(reads.trades).not.toHaveBeenCalled();
 });
-it("waits for the missing linked execution rather than returning the first indexed fill", async () => {
+it("waits for complete SELL quantity even when the first query has a terminal cursor", async () => {
   vi.useFakeTimers();
   try {
-    const { order, rows } = snapshots(); wire(order, rows);
-    let secondReads = 0;
-    reads.byId.mockImplementation(async (_account, id) => id === "trade-2" && secondReads++ === 0 ? [] : rows.filter(row => row.id === id));
+    const { rows } = snapshots();
+    reads.trades.mockResolvedValueOnce({ data: rows.slice(0, 1), next_cursor: "LTE=" })
+      .mockResolvedValueOnce({ data: rows, next_cursor: "LTE=" });
     const result = resolvePolymarketSellFillWithRetry(account, "order-1", {}, { maxRetries: 2, retryMs: 2000, orderRow: { size_matched: "10" } });
     await vi.advanceTimersByTimeAsync(1999);
-    expect(reads.byId).toHaveBeenCalledTimes(2);
+    expect(reads.trades).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);
     expect(await result).toEqual({ sharesSold: 10, proceedsUsdc: 5.2 });
-    expect(reads.byId).toHaveBeenCalledTimes(4); expect(vi.getTimerCount()).toBe(0);
+    expect(reads.trades).toHaveBeenCalledTimes(2); expect(vi.getTimerCount()).toBe(0);
+    expect(reads.order).not.toHaveBeenCalled();
   }
   finally { vi.useRealTimers(); }
 });
@@ -138,9 +143,9 @@ it.each([{}, { associate_trades: null }, { associate_trades: [] }])("recovers ex
     .mockResolvedValueOnce({ data: [rows[0], { ...rows[1], taker_order_id: "other", asset_id: "202", side: "BUY",
       maker_orders: [{ order_id: "ORDER-1", asset_id: "101", side: "SELL", matched_amount: "6", price: ".6" }] }], next_cursor: "LTE=" });
   expect(await readPolymarketOrderFillAmounts(account, "order-1", "SELL")).toEqual({ shares: 10, usdc: 5.2 });
-  expect(reads.trades).toHaveBeenLastCalledWith(account, expect.stringContaining("market=condition&next_cursor=next"), "/data/trades");
+  expect(reads.trades).toHaveBeenLastCalledWith(account, expect.stringContaining("/data/trades?next_cursor=next"), "/data/trades");
   expect(reads.byId).not.toHaveBeenCalled();
-  expect(reads.order).toHaveBeenCalledTimes(2);
+  expect(reads.order).not.toHaveBeenCalled();
 });
 
 it.each(["MA==", "", undefined])("rejects incomplete history even if the first page covers all shares (%s)", async next_cursor => {

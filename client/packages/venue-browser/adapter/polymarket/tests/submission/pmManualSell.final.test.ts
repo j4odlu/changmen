@@ -1,57 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlatformAccount } from "@changmen/client-core/models/platformAccount";
 import { readPolymarketSellCash } from "../../../../polymarket/orders/confirmation/orderSellCash";
+import { awaitPolymarketManualSellFinalOutcome } from "../../../../polymarket/submission/pmManualSell";
+const io = vi.hoisted(() => ({ watch: vi.fn(), order: vi.fn(), settle: vi.fn(), clear: vi.fn() }));
 vi.mock("../../../../polymarket/orders/confirmation/orderSellCash", () => ({ readPolymarketSellCash: vi.fn() }));
-
-vi.mock("@changmen/venue-browser/polymarket/orders/confirmation/marketDelay", () => ({
-  fetchPolymarketMarketSecondsDelay: vi.fn(async () => ({
-    secondsDelay: 1,
-    takerOrderDelayEnabled: false,
-    fromMarket: true,
-  })),
-  UNKNOWN_SPORTS_SECONDS_DELAY: 30,
-  buildPolymarketDelayedPollOpts: vi.fn(() => ({
-    initialDelayMs: 1000,
-    intervalMs: 1000,
-    maxAttempts: 6,
-  })),
-  buildPolymarketWatchTimeoutMs: vi.fn(() => 20_000),
-}));
-
-vi.mock("@changmen/venue-browser/polymarket/realtime/userWs", () => ({
-  registerPolymarketOrderWatch: vi.fn(),
-}));
-
-vi.mock("@changmen/venue-browser/polymarket/fok/settlementJob", () => ({
-  startPolymarketSettlementJob: vi.fn(),
-  awaitPolymarketSettlementJob: vi.fn(),
-}));
-
-vi.mock("@changmen/venue-browser/polymarket/fok/orderSettlement", () => ({
-  settlePolymarketDelayedOrder: vi.fn(),
-}));
-
-vi.mock("@changmen/venue-browser/polymarket/orders/facts/orderStatus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@changmen/venue-browser/polymarket/orders/facts/orderStatus")>();
-  return {
-    ...actual,
-    fetchPolymarketOrderRow: vi.fn(),
-  };
-});
-
-vi.mock("@changmen/venue-browser/polymarket/orders/confirmation/fillResolution", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@changmen/venue-browser/polymarket/orders/confirmation/fillResolution")>();
-  return {
-    ...actual,
-    resolvePolymarketSellFillWithRetry: vi.fn(),
-  };
-});
-
-import { settlePolymarketDelayedOrder } from "@changmen/venue-browser/polymarket/fok/orderSettlement";
-import { fetchPolymarketOrderRow } from "@changmen/venue-browser/polymarket/orders/facts/orderStatus";
-import { resolvePolymarketSellFillWithRetry } from "@changmen/venue-browser/polymarket/orders/confirmation/fillResolution";
-import { awaitPolymarketManualSellFinalOutcome } from "@changmen/venue-browser/polymarket/submission/pmManualSell";
-import { awaitPolymarketSettlementJob } from "@changmen/venue-browser/polymarket/fok/settlementJob";
+vi.mock("../../../../polymarket/realtime/userWs", () => ({ readPolymarketOrderWatch: io.watch, clearPolymarketOrderWatch: io.clear }));
+vi.mock("../../../../polymarket/fok/settlementJob", () => ({ startPolymarketSettlementJob: io.settle }));
+vi.mock("../../../../polymarket/orders/pmClientApi", () => ({ pmGetOrder: io.order }));
 
 function account(): PlatformAccount {
   return { accountId: 9, provider: "Polymarket", gateway: "", token: "{}" } as PlatformAccount;
@@ -81,10 +36,8 @@ const buy = {
 describe("awaitPolymarketManualSellFinalOutcome", () => {
   beforeEach(() => {
     vi.mocked(readPolymarketSellCash).mockReset().mockResolvedValue({ sharesSold: 10, proceedsUsdc: 5.4, fillPrice: .55 });
-    vi.mocked(awaitPolymarketSettlementJob).mockReset();
-    vi.mocked(settlePolymarketDelayedOrder).mockReset();
-    vi.mocked(resolvePolymarketSellFillWithRetry).mockReset();
-    vi.mocked(fetchPolymarketOrderRow).mockReset();
+    io.watch.mockReset().mockReturnValue(null);
+    io.order.mockReset(); io.settle.mockReset(); io.clear.mockReset();
   });
 
   it("uses net cash after a full POST receipt, preserving the gross execution price", async () => {
@@ -104,7 +57,8 @@ describe("awaitPolymarketManualSellFinalOutcome", () => {
       expect(out.ordersToSave[1]).toMatchObject({ pmFillPrice: .55, pmRealizedPnlUsdc: .4 });
       expect(out.ordersToSave.length).toBe(2);
     }
-    expect(awaitPolymarketSettlementJob).not.toHaveBeenCalled();
+    expect(io.settle).not.toHaveBeenCalled();
+    expect(io.order).not.toHaveBeenCalled();
     expect(readPolymarketSellCash).toHaveBeenCalledWith(expect.anything(), "0xs", 10, "tok", "0xc");
   });
 
@@ -117,88 +71,68 @@ describe("awaitPolymarketManualSellFinalOutcome", () => {
     expect(out).not.toHaveProperty("ordersToSave");
   });
 
-  it("unfilled when settlement says unfilled", async () => {
-    vi.mocked(awaitPolymarketSettlementJob).mockResolvedValue({
-      outcome: "unfilled",
-      row: { status: "CANCELED", size_matched: "0" },
-    });
-    const out = await awaitPolymarketManualSellFinalOutcome({
-      account: account(),
-      buyRow: buy,
-      sellOrderId: "0xu",
-    });
-    expect(out).toEqual({
-      outcome: "unfilled",
-      sellOrderId: "0xu",
-      reason: "卖单未成交（FOK 已取消）",
-    });
+  const canceled = { outcome: "unfilled", row: { status: "CANCELED", size_matched: "0" } };
+  it("releases a seller only on an explicit zero-fill cancellation and a complete empty trade query", async () => {
+    io.watch.mockReturnValue(canceled);
+    vi.mocked(readPolymarketSellCash).mockResolvedValue("empty");
+    const out = await awaitPolymarketManualSellFinalOutcome({ account: account(), buyRow: buy, sellOrderId: "0xu" });
+    expect(out).toEqual({ outcome: "unfilled", sellOrderId: "0xu", reason: "卖单未成交（FOK 已取消）" });
+    expect(io.order).not.toHaveBeenCalled();
+    expect(io.clear).toHaveBeenCalledExactlyOnceWith("0xu");
   });
 
-  it("deadline ambiguous stays pending and cannot reopen sell", async () => {
-    vi.mocked(awaitPolymarketSettlementJob).mockResolvedValue({
-      outcome: "unfilled",
-      row: { status: "DELAYED" },
-    });
-    vi.mocked(resolvePolymarketSellFillWithRetry).mockResolvedValue({
-      sharesSold: 0,
-      proceedsUsdc: 0,
-    });
-    vi.mocked(fetchPolymarketOrderRow).mockResolvedValue({ status: "DELAYED" });
-
+  it.each([
+    { name: "timeout", watch: null, empty: true },
+    { name: "query failed during cancellation", watch: canceled, empty: false },
+    { name: "unrelated cancellation", watch: { ...canceled, row: { ...canceled.row, id: "other" } }, empty: true },
+    { name: "delay", watch: { row: { status: "DELAYED" } }, empty: true },
+    { name: "matched but no cash", watch: { outcome: "matched", row: { status: "MATCHED", size_matched: "8" } }, empty: false },
+    { name: "partial fill with remainder canceled", watch: { outcome: "matched", row: { status: "CANCELED", size_matched: "4" } }, empty: true },
+  ])("keeps the original sale pending without estimated proceeds: $name", async ({ watch, empty }) => {
+    io.watch.mockReturnValue(watch);
+    vi.mocked(readPolymarketSellCash).mockResolvedValue(empty ? "empty" : null);
     const out = await awaitPolymarketManualSellFinalOutcome({
-      account: account(),
-      buyRow: buy,
-      sellOrderId: "0xt",
-      fallbackPrice: 0.4,
+      account: account(), buyRow: buy, sellOrderId: "0xt", fallbackPrice: .4, sharesWanted: 10,
     });
-    expect(out.outcome).toBe("pending");
-    if (out.outcome === "pending")
-      expect(out.reason).toMatch(/待场馆确认/);
+    expect(out).toMatchObject({ outcome: "pending", sellOrderId: "0xt", reason: expect.stringContaining("待场馆确认") });
+    expect(out).not.toHaveProperty("ordersToSave");
+    expect(io.order).not.toHaveBeenCalled();
   });
 
-  it("matched with size only + fallbackPrice stays pending instead of estimating cash", async () => {
-    vi.mocked(awaitPolymarketSettlementJob).mockResolvedValue({
-      outcome: "matched",
-      row: { status: "MATCHED", size_matched: "8" },
-    });
-    vi.mocked(resolvePolymarketSellFillWithRetry).mockResolvedValue({
-      sharesSold: 0,
-      proceedsUsdc: 0,
-    });
+  it("never lets a cancellation mask a verified sale or a previous POST fill", async () => {
+    io.watch.mockReturnValue(canceled);
+    const args = { account: account(), buyRow: buy, sellOrderId: "0xt",
+      postResponse: { makingAmount: "10000000", takingAmount: "5500000" } };
+    vi.mocked(readPolymarketSellCash).mockResolvedValueOnce("empty");
+    expect(await awaitPolymarketManualSellFinalOutcome(args)).toMatchObject({ outcome: "pending" });
+    expect(await awaitPolymarketManualSellFinalOutcome(args)).toMatchObject({ outcome: "filled", sharesSold: 10 });
+  });
 
-    const out = await awaitPolymarketManualSellFinalOutcome({
-      account: account(),
-      buyRow: buy,
-      sellOrderId: "0xm",
-      fallbackPrice: 0.5,
-      sharesWanted: 10,
+  it("keeps the lock if a fill arrives while checking a cancellation", async () => {
+    io.watch.mockReturnValue(canceled);
+    vi.mocked(readPolymarketSellCash).mockImplementationOnce(async () => {
+      io.watch.mockReturnValue({ outcome: "matched", row: { status: "MATCHED", size_matched: "10" } });
+      return "empty" as const;
     });
-    expect(out.outcome).toBe("pending");
+    const out = await awaitPolymarketManualSellFinalOutcome({ account: account(), buyRow: buy, sellOrderId: "late" });
+    expect(out).toMatchObject({ outcome: "pending" });
+    expect(io.clear).not.toHaveBeenCalled();
+  });
+
+  it("discards cash if the account changes during the query", async () => {
+    const active = account();
+    vi.mocked(readPolymarketSellCash).mockImplementationOnce(async () => {
+      active.token = "another-session";
+      return { sharesSold: 10, proceedsUsdc: 5.4, fillPrice: .55 };
+    });
+    const out = await awaitPolymarketManualSellFinalOutcome({ account: active, buyRow: buy, sellOrderId: "old-session" });
+    expect(out).toMatchObject({ outcome: "pending" });
     expect(out).not.toHaveProperty("ordersToSave");
   });
 
-  it("keeps the original sell pending when confirmed shares lack an actual cash amount", async () => {
-    vi.mocked(awaitPolymarketSettlementJob).mockResolvedValue({ outcome: "matched", row: { status: "MATCHED", size_matched: "8" } });
-    vi.mocked(resolvePolymarketSellFillWithRetry).mockResolvedValue({ sharesSold: 8, proceedsUsdc: 0 });
-    const out = await awaitPolymarketManualSellFinalOutcome({ account: account(), buyRow: buy, sellOrderId: "cash-pending", fallbackPrice: .5, sharesWanted: 10 });
-    expect(out).toMatchObject({ outcome: "pending", sellOrderId: "cash-pending" });
-    expect(out).not.toHaveProperty("ordersToSave");
-  });
-
-  it("matched without cash stays pending and cannot use the buy price as sell proceeds", async () => {
-    vi.mocked(awaitPolymarketSettlementJob).mockResolvedValue({
-      outcome: "matched",
-      row: { status: "MATCHED", size_matched: "4" },
-    });
-    vi.mocked(resolvePolymarketSellFillWithRetry).mockResolvedValue({
-      sharesSold: 0,
-      proceedsUsdc: 0,
-    });
-
+  it("cannot book a larger sale against a smaller remaining position", async () => {
     const out = await awaitPolymarketManualSellFinalOutcome({
-      account: account(),
-      buyRow: buy, // pmFillPrice 0.5
-      sellOrderId: "0xm2",
+      account: account(), buyRow: { ...buy, pmAttributedSellShares: 6 }, sellOrderId: "0xlarge",
     });
     expect(out.outcome).toBe("pending");
     expect(out).not.toHaveProperty("ordersToSave");

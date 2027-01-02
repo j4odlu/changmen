@@ -217,6 +217,18 @@ describe("settlePolymarketDelayedOrder FOK resting", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("uses an exact SELL trade without reading order details or canceling the order", async () => {
+    fetchPolymarketOrderRow.mockRejectedValue(Error("order detail not available"));
+    fetchPolymarketConfirmedTradeForOrder.mockResolvedValue({
+      id: "fill", status: "CONFIRMED", taker_order_id: "seller", side: "SELL", size: "10",
+    });
+    const result = await settlePolymarketDelayedOrder(acc, "seller", { side: "SELL", poll: { initialDelayMs: 0 } });
+    expect(result).toMatchObject({ outcome: "matched", row: { size_matched: "10" } });
+    expect(fetchPolymarketConfirmedTradeForOrder).toHaveBeenCalledWith(acc, "seller", expect.any(Number), "SELL", true, false);
+    expect(fetchPolymarketOrderRow).not.toHaveBeenCalled();
+    expect(pmCancelOrder).not.toHaveBeenCalled();
+  });
+
   it.each([null, { status: "MATCHED", size_matched: "10", associate_trades: ["failed-trade"] }])(
     "uses terminal FAILED over an absent or stale matched order row: %j", async (row) => {
       fetchPolymarketOrderRow.mockResolvedValue(row);

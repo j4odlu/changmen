@@ -30,6 +30,8 @@ export interface PmSubmitAttempt {
   state: "dispatching" | "submit_unknown" | "accepted" | "terminal";
   submittedAt: number; side: "BUY" | "SELL"; tokenId: string;
   makerAmount: string; takerAmount: string; parentBuyId?: string;
+  /** 仅新版提交的卖单参与成交续查。老记录只保留防重复提交的锁。 */
+  sellRecovery?: "trades";
   recovery?: PmSubmitContext["recovery"];
   evidence?: PmRecoveredEvidence;
 }
@@ -166,6 +168,8 @@ export async function guardedPmSubmit<T>(account: PlatformAccount, body: unknown
       orderHash: pmSignedOrderHash(order, context), state: "dispatching", submittedAt: Date.now(), side, tokenId,
       makerAmount: String(order.makerAmount), takerAmount: String(order.takerAmount),
       parentBuyId: context.parentBuyId, recovery: context.recovery };
+    if (side === "SELL")
+      row.sellRecovery = "trades";
     save(row);
     let result: T;
     try { result = await submit(); }

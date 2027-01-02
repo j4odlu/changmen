@@ -162,6 +162,24 @@ describe("manual sell submission preparation", () => {
     expect(pmSubmitOrder).not.toHaveBeenCalled();
   });
 
+  it("a prior version's SELL lock prevents a second POST without starting recovery of the old sale", async () => {
+    vi.mocked(pmSubmitOrder).mockRejectedValueOnce(new Error("timeout"));
+    await sellPolymarketBuyPosition({ account: account(), buyRow: buy });
+    const key = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!)
+      .find(id => id.startsWith("changmen:pm:submission:v1:"))!;
+    const legacy = JSON.parse(localStorage.getItem(key)!);
+    delete legacy.sellRecovery;
+    localStorage.setItem(key, JSON.stringify(legacy));
+    clearPmSubmitJournalForTests();
+    const onSubmitted = vi.fn();
+    const retry = await sellPolymarketBuyPosition({ account: account(), buyRow: buy, onSubmitted });
+    expect(retry.error).toContain("已阻止重复卖出");
+    expect(retry.sellOrderId).toBeUndefined();
+    expect(onSubmitted).not.toHaveBeenCalled();
+    expect(pmSubmitOrder).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(key)).toBe(JSON.stringify(legacy));
+  });
+
   it("an ACK lost on SELL remains closing and blocks a fresh sell, including another parent on the asset", async () => {
     vi.mocked(pmSubmitOrder).mockRejectedValueOnce(new Error("timeout"));
     const onSubmitted = vi.fn();
